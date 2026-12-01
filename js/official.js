@@ -189,6 +189,11 @@ async function loadDashboard() {
   <div class="card"><h2>Missed-pickup reports by status</h2><canvas id="c3"></canvas></div><div class="card"><h2>Avg. resolution time by purok (hours, from report)</h2><canvas id="c4"></canvas></div></div>
   <div class="card"><h2>Recurring missed-collection puroks (last 30 days, flagged at ${thr}+ missed/delayed)</h2><div id="recur"></div></div>`;
 
+  $("#dp").onchange = (e) => {
+  dashPeriod = e.target.value;
+  loadDashboard();
+};
+
   const chartZones = [...zones].sort((a, b) => {
     const numA = parseInt(a.zone_name.match(/\d+/)?.[0] || "0", 10);
     const numB = parseInt(b.zone_name.match(/\d+/)?.[0] || "0", 10);

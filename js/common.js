@@ -1,3 +1,4 @@
+// deno-lint-ignore no-import-prefix
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./config.js";
 
@@ -8,7 +9,7 @@ export const STATUS = {
   pending_verification: "Pending verification",
   verified: "Verified",
   assigned: "Assigned",
-  in_progress: "In progress",
+  in_progress: "In progress",   
   resolved: "Resolved",
   rejected: "Rejected",
 };
@@ -276,7 +277,9 @@ export function router(loaders, first) {
       toast(e.message || "Something went wrong", "err");
     }
   };
-  window.addEventListener("hashchange", go);
+  
+ 
+  globalThis.addEventListener("hashchange", go);
   go();
   return go;
 }

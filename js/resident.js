@@ -63,7 +63,7 @@ async function loadSchedule() {
   }</table></div></div>`;
   el.querySelectorAll("[data-sched]").forEach((a) =>
     a.addEventListener("click", () => {
-      window.__sched = a.dataset.sched;
+      globalThis.__sched = a.dataset.sched;
     }),
   );
 }
@@ -123,12 +123,12 @@ async function loadReportForm() {
           photo_path,
           latitude: ll ? +ll.lat.toFixed(7) : null,
           longitude: ll ? +ll.lng.toFixed(7) : null,
-          schedule_id: window.__sched || null,
+          schedule_id: globalThis.__sched || null,
         })
         .select("id, report_no")
         .single();
       if (error) throw error;
-      window.__sched = null;
+      windowglobalThis.__sched = null;
       notify("report_submitted", { report_id: data.id });
       toast(`Report ${data.report_no} submitted.`);
       location.hash = "#myreports";
