@@ -17,6 +17,23 @@ export const json = (body: unknown, status = 200) =>
 
 const UNISMS_URL = "https://unismsapi.com/api";
 
+type JsonObject = Record<string, unknown>;
+
+function isRecord(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function getMessageItem(data: JsonObject): JsonObject | undefined {
+  const nestedData = isRecord(data.data) ? data.data : undefined;
+
+  const candidate =
+    data.message ??
+    nestedData?.message ??
+    data.data;
+
+  return isRecord(candidate) ? candidate : undefined;
+}
+
 // Accepts 09xxxxxxxxx, +639xxxxxxxxx, 639xxxxxxxxx,
 // or 9xxxxxxxxx and returns 09xxxxxxxxx.
 export function normalizePhone(p: string | null): string | null {
@@ -103,9 +120,9 @@ export async function sendSms(
 
     const raw = await res.text();
 
-    let data: any;
+    let parsed: unknown;
     try {
-      data = JSON.parse(raw);
+      parsed = JSON.parse(raw);
     } catch {
       return {
         status: "failed",
@@ -114,12 +131,16 @@ export async function sendSms(
       };
     }
 
+    const data = isRecord(parsed) ? parsed : {};
+
     if (!res.ok) {
+      const messageData = isRecord(data.message) ? data.message : {};
+
       const details =
-        data?.message?.fail_reason ??
-        data?.message?.error ??
-        data?.error ??
-        data?.message;
+        messageData.fail_reason ??
+        messageData.error ??
+        data.error ??
+        data.message;
 
       return {
         status: "failed",
@@ -129,7 +150,7 @@ export async function sendSms(
     }
 
     // UniSMS returns the message details under data.message.
-    const item = data?.message ?? data?.data?.message ?? data?.data;
+    const item = getMessageItem(data);
 
     if (!item) {
       return {
@@ -146,7 +167,10 @@ export async function sendSms(
 
     if (providerStatus === "sent") {
       status = "sent";
-    } else if (providerStatus === "pending" || providerStatus === "retrying") {
+    } else if (
+      providerStatus === "pending" ||
+      providerStatus === "retrying"
+    ) {
       status = "queued";
     } else if (providerStatus === "failed") {
       status = "failed";
@@ -168,7 +192,6 @@ export async function sendSms(
           : undefined,
       raw: raw.slice(0, 500),
     };
-    
   } catch (e) {
     return {
       status: "failed",
@@ -202,24 +225,27 @@ export async function fetchDeliveryStatus(
 
     const raw = await res.text();
 
-    let data: any;
+    let parsed: unknown;
     try {
-      data = JSON.parse(raw);
+      parsed = JSON.parse(raw);
     } catch {
       return { status: null, raw: raw.slice(0, 500) };
     }
+
+    const data = isRecord(parsed) ? parsed : {};
 
     if (!res.ok) {
       return { status: null, raw: raw.slice(0, 500) };
     }
 
-    const item = data?.message ?? data?.data?.message ?? data?.data;
+    const item = getMessageItem(data);
 
     return {
-      status: item?.status ? String(item.status).toLowerCase() : null,
+      status: item?.status
+        ? String(item.status).toLowerCase()
+        : null,
       raw: raw.slice(0, 500),
     };
-    
   } catch (e) {
     return {
       status: null,
