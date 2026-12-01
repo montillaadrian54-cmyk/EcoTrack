@@ -153,7 +153,7 @@ let dashPeriod = "30";
 async function loadDashboard() {
   const [f, t] = range(dashPeriod),
     [f30, t30] = range("30");
-  const [out, out30, reports, assigns, app, zones] = await Promise.all([
+  const [out, out30, reports, _assigns, app, zones] = await Promise.all([
     outcomes(f, t),
     outcomes(f30, t30),
     allReports(),
@@ -313,7 +313,7 @@ async function loadDashboard() {
 }
 
 // ================= MISSED PICKUP REPORTS =================
-let repFilter = { status: "", zone: "" };
+const repFilter = { status: "", zone: "" };
 async function loadReports() {
   const [reports, zones, app] = await Promise.all([
     allReports(),
