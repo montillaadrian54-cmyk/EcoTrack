@@ -361,7 +361,11 @@ async function loadReports() {
       (b.onclick = () =>
         reportDialog(reports.find((r) => r.id === b.dataset.r))),
   );
+  
 }
+
+
+
 
 async function reportDialog(r) {
   const [hist, url, collectors] = await Promise.all([

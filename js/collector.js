@@ -32,8 +32,85 @@ shell({
   tabs: [
     ["tasks", "My tasks"],
     ["done", "History"],
+    ["map", "Purok map"],
   ],
 });
+
+async function loadMap() {
+  $("#view-map").innerHTML = `
+    <h1>Purok map</h1>
+    <div class="card">
+      <p class="muted">
+        Map showing the saved locations and coverage areas of each purok.
+        Click a circle to see its purok name.
+      </p>
+      <div id="collectormap" class="map" style="height: 540px"></div>
+      <p class="muted">
+        Puroks without saved center coordinates will not appear.
+      </p>
+    </div>
+  `;
+
+  const { data: zones, error } = await sb
+    .from("collection_zones")
+    .select("id, zone_name, center_lat, center_lng, radius_m")
+    .order("zone_name");
+
+  if (error) {
+    $("#view-map").insertAdjacentHTML(
+      "beforeend",
+      `<div class="flash err">${esc(error.message)}</div>`,
+    );
+    return;
+  }
+
+  const map = L.map("collectormap").setView([8.949, 125.5786], 14);
+
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: "&copy; OpenStreetMap contributors",
+  }).addTo(map);
+
+  const locatedZones = (zones || []).filter(
+    (z) => z.center_lat != null && z.center_lng != null,
+  );
+
+  const points = [];
+
+  locatedZones.forEach((z) => {
+    const lat = Number(z.center_lat);
+    const lng = Number(z.center_lng);
+    const radius = Number(z.radius_m) || 100;
+
+    L.circle([lat, lng], {
+      radius,
+      color: "#097b1c",
+      fillColor: "#0db241",
+      fillOpacity: 0.2,
+      weight: 2,
+    })
+      .addTo(map)
+      .bindPopup(`<b>${esc(z.zone_name)}</b><br>Coverage area`);
+
+    points.push([lat, lng]);
+  });
+
+  if (points.length) {
+    map.fitBounds(points, {
+      padding: [30, 30],
+      maxZoom: 16,
+    });
+  } else {
+    $("#view-map").insertAdjacentHTML(
+      "beforeend",
+      `<p class="muted">No purok center coordinates have been saved yet. Ask an official to set them in the Puroks section.</p>`,
+    );
+  }
+
+  setTimeout(() => map.invalidateSize(), 100);
+}
+
+
 
 async function fetchTasks() {
   const { data, error } = await sb
@@ -345,7 +422,7 @@ async function loadDone() {
     `<h1>History</h1><div class="card">${tasks.map((t) => `<div class="row">${label(t)}</div>`).join("") || '<span class="muted">Nothing recorded yet.</span>'}</div>`;
 }
 
-const go = router({ tasks: loadTasks, done: loadDone }, "tasks");
+const go = router({ tasks: loadTasks, done: loadDone,  map: loadMap,}, "tasks"); 
 sb.channel("my-tasks")
   .on(
     "postgres_changes",
@@ -361,3 +438,4 @@ sb.channel("my-tasks")
     },
   )
   .subscribe();
+
