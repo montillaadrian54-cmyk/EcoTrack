@@ -9,19 +9,29 @@ let watchId = null,
   lastSent = 0,
   lastPos = null,
   beat = null,
-  sim = null,
-  listener = () => {};
-let state = { on: false, last: null, accuracy: null, error: null, demo: false };
+  sim = null;
+const listeners = new Set();
+let state = {
+  on: false,
+  last: null,
+  accuracy: null,
+  lat: null,
+  lng: null,
+  heading: null,
+  error: null,
+  demo: false,
+};
 
 export const onTrackingChange = (cb) => {
-  listener = cb;
+  listeners.add(cb);
+  return () => listeners.delete(cb);
 };
 export const trackingState = () => ({ ...state });
 export const trackingScheduleId = () => (state.on ? sid : null);
 export const savedTrackingId = () => localStorage.getItem(KEY);
 const emit = (patch) => {
   state = { ...state, ...patch };
-  listener(state);
+  listeners.forEach((cb) => cb(state));
 };
 
 async function send(lat, lng, c = {}) {
@@ -46,6 +56,12 @@ async function send(lat, lng, c = {}) {
 
 function onPos(p) {
   lastPos = p;
+  emit({
+    lat: p.coords.latitude,
+    lng: p.coords.longitude,
+    heading: Number.isFinite(p.coords.heading) ? p.coords.heading : null,
+    accuracy: p.coords.accuracy ?? state.accuracy,
+  });
   if (Date.now() - lastSent >= 8000)
     send(p.coords.latitude, p.coords.longitude, p.coords);
 }
@@ -119,6 +135,7 @@ export function startSimulation(scheduleId, lat, lng) {
     la = nla;
     ln = nln;
     a += 0.12;
+    emit({ lat: la, lng: ln, heading, accuracy: 8 });
     send(la, ln, { accuracy: 8, heading, speed: Math.hypot(dx, dy) / 3.2 });
   };
   step();
@@ -141,6 +158,7 @@ export function stopTracking(quiet = false) {
   wake = null;
   document.removeEventListener("visibilitychange", onVisible);
   localStorage.removeItem(KEY);
-  if (!quiet) emit({ on: false, demo: false });
-  else state = { ...state, on: false };
+  const reset = { on: false, demo: false, lat: null, lng: null, heading: null };
+  if (!quiet) emit(reset);
+  else state = { ...state, ...reset };
 }

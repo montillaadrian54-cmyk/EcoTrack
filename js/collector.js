@@ -36,14 +36,45 @@ shell({
   ],
 });
 
+let mapCleanup = () => {};
+
+function formatStep(step) {
+  if (!step?.maneuver) return "";
+  const m = step.maneuver;
+  const mod = m.modifier ? ` ${m.modifier}` : "";
+  const type =
+    m.type === "depart"
+      ? "Head"
+      : m.type === "arrive"
+        ? "Arrive at destination"
+        : m.type.replace(/_/g, " ");
+  const road = step.name ? ` onto ${step.name}` : "";
+  const dist =
+    step.distance >= 1000
+      ? ` (${(step.distance / 1000).toFixed(1)} km)`
+      : step.distance >= 10
+        ? ` (${Math.round(step.distance)} m)`
+        : "";
+  const text = m.type === "arrive" ? type : `${type}${mod}${road}`;
+  return text.charAt(0).toUpperCase() + text.slice(1) + dist;
+}
+
 async function loadMap() {
+  mapCleanup();
+
   $("#view-map").innerHTML = `
     <h1>Purok map</h1>
+    <div id="routeBanner" class="card track" hidden></div>
     <div class="card">
-      <p class="muted">
-        Map showing the saved locations and coverage areas of each purok.
-        Click a circle to see its purok name.
-      </p>
+      <div class="filters">
+        <select id="purokJump" aria-label="Guide to purok">
+          <option value="">Select a purok to guide…</option>
+        </select>
+        <button class="btn s" type="button" id="showAllPuroks">Show all</button>
+        <button class="btn s" type="button" id="locateMeBtn">📍 My location</button>
+        <span class="legend"><i style="background:#2563eb"></i>Active / assigned</span>
+        <span class="legend"><i style="background:#097b1c"></i>Other puroks</span>
+      </div>
       <div id="collectormap" class="map" style="height: 540px"></div>
       <p class="muted">
         Puroks without saved center coordinates will not appear.
@@ -51,10 +82,12 @@ async function loadMap() {
     </div>
   `;
 
-  const { data: zones, error } = await sb
-    .from("collection_zones")
-    .select("id, zone_name, center_lat, center_lng, radius_m")
-    .order("zone_name");
+  const [{ data: zones, error }, tasks] = await Promise.all([
+    sb
+      .from("collection_zones")
+      .select("id, zone_name, description, center_lat, center_lng, radius_m"),
+    fetchTasks().catch(() => []),
+  ]);
 
   if (error) {
     $("#view-map").insertAdjacentHTML(
@@ -64,6 +97,37 @@ async function loadMap() {
     return;
   }
 
+  const activeTask = tasks.find(
+    (t) =>
+      t.collection_schedules?.status === "in_progress" &&
+      t.collection_schedules.started_by === user.id,
+  );
+  const activeSched = activeTask?.collection_schedules ?? null;
+  if (
+    activeSched &&
+    !trackingState().on &&
+    savedTrackingId() === activeSched.id
+  ) {
+    startTracking(activeSched.id);
+  }
+
+  const assignedZoneIds = new Set(
+    tasks
+      .filter(isOpen)
+      .map(
+        (t) =>
+          t.collection_schedules?.zone_id ||
+          t.missed_pickup_reports?.zone_id,
+      )
+      .filter(Boolean),
+  );
+
+  const locatedZones = (zones || [])
+    .filter((z) => z.center_lat != null && z.center_lng != null)
+    .sort((a, b) =>
+      a.zone_name.localeCompare(b.zone_name, undefined, { numeric: true }),
+    );
+
   const map = L.map("collectormap").setView([8.949, 125.5786], 14);
 
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -71,31 +135,225 @@ async function loadMap() {
     attribution: "&copy; OpenStreetMap contributors",
   }).addTo(map);
 
-  const locatedZones = (zones || []).filter(
-    (z) => z.center_lat != null && z.center_lng != null,
-  );
-
   const points = [];
+  const layerByZone = new Map();
+  const jumpSelect = $("#purokJump");
+  const banner = $("#routeBanner");
+
+  let targetId = activeSched?.zone_id ?? "";
+  let myPos = null;
+  let myMarker = null;
+  let routeBorder = null;
+  let routeLine = null;
+  let lastRoutedPos = null;
+  let lastRoutedZoneId = null;
+  let routeSeq = 0;
+  let watchId = null;
+  let fittedInitialRoute = false;
+
+  const clearRouteLines = () => {
+    routeBorder?.remove();
+    routeLine?.remove();
+    routeBorder = null;
+    routeLine = null;
+  };
+
+  const renderBanner = (entry, infoText = "") => {
+    if (!entry) {
+      banner.hidden = true;
+      banner.innerHTML = "";
+      return;
+    }
+    const [lat, lng] = entry.center;
+    const isCurrentRoute = activeSched?.zone_id === entry.zone.id;
+    banner.hidden = false;
+    banner.classList.toggle("on", isCurrentRoute);
+    banner.innerHTML = `
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px">
+        <div>
+          <b>🧭 Guide to ${esc(entry.zone.zone_name)}</b>
+          ${isCurrentRoute ? ' <span class="pill in_progress">Active route</span>' : ""}
+          ${entry.zone.description ? `<div class="muted">${esc(entry.zone.description)}</div>` : ""}
+          <div id="routeMetrics" class="muted">${esc(infoText || "Getting your GPS location for route directions…")}</div>
+        </div>
+        <div class="actions">
+          <a class="btn s" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving">Open in Google Maps</a>
+        </div>
+      </div>
+    `;
+  };
+
+  const drawFallbackLine = (entry) => {
+    clearRouteLines();
+    if (!myPos || !entry) return;
+    routeLine = L.polyline([myPos, entry.center], {
+      color: "#2563eb",
+      weight: 4,
+      dashArray: "8 8",
+    }).addTo(map);
+    const meters = Math.round(map.distance(myPos, entry.center));
+    const dist =
+      meters >= 1000 ? `${(meters / 1000).toFixed(2)} km` : `${meters} m`;
+    const mEl = $("#routeMetrics");
+    if (mEl) mEl.textContent = `Straight-line distance: ~${dist}`;
+  };
+
+  const updateRouteGuide = async (forceFit = false) => {
+    const entry = layerByZone.get(targetId);
+    if (!entry) {
+      clearRouteLines();
+      renderBanner(null);
+      return;
+    }
+    if (!banner.innerHTML || lastRoutedZoneId !== entry.zone.id) {
+      renderBanner(entry);
+    }
+    if (!myPos) return;
+
+    const moved =
+      !lastRoutedPos || map.distance(myPos, lastRoutedPos) > 30;
+    if (!moved && lastRoutedZoneId === entry.zone.id && routeLine) return;
+
+    lastRoutedPos = myPos;
+    lastRoutedZoneId = entry.zone.id;
+    const seq = ++routeSeq;
+
+    try {
+      const [fromLat, fromLng] = myPos;
+      const [toLat, toLng] = entry.center;
+      const url = `https://router.project-osrm.org/route/v1/driving/${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson&steps=true`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("Routing unavailable");
+      const json = await res.json();
+      if (seq !== routeSeq) return;
+      const route = json.routes?.[0];
+      if (!route?.geometry?.coordinates?.length) {
+        throw new Error("No route found");
+      }
+
+      const latlngs = route.geometry.coordinates.map(([lng, lat]) => [
+        lat,
+        lng,
+      ]);
+      clearRouteLines();
+      routeBorder = L.polyline(latlngs, {
+        color: "#1e3a8a",
+        weight: 8,
+        opacity: 0.85,
+      }).addTo(map);
+      routeLine = L.polyline(latlngs, {
+        color: "#3b82f6",
+        weight: 5,
+        opacity: 0.95,
+      }).addTo(map);
+
+      const km =
+        route.distance >= 1000
+          ? `${(route.distance / 1000).toFixed(2)} km`
+          : `${Math.round(route.distance)} m`;
+      const mins = Math.max(1, Math.round(route.duration / 60));
+      const steps = route.legs?.[0]?.steps ?? [];
+      const nextStep =
+        formatStep(steps[1]) || formatStep(steps[0]) || "";
+      const summary = `${km} · ~${mins} min${nextStep ? ` · Next: ${nextStep}` : ""}`;
+      const mEl = $("#routeMetrics");
+      if (mEl) mEl.textContent = summary;
+
+      if (forceFit || !fittedInitialRoute) {
+        fittedInitialRoute = true;
+        map.fitBounds(routeLine.getBounds(), { padding: [50, 50], maxZoom: 17 });
+      }
+    } catch {
+      if (seq !== routeSeq) return;
+      drawFallbackLine(entry);
+      if (forceFit || !fittedInitialRoute) {
+        fittedInitialRoute = true;
+        map.fitBounds([myPos, entry.center], { padding: [50, 50], maxZoom: 16 });
+      }
+    }
+  };
+
+  const setMyPosition = (lat, lng, forceFit = false) => {
+    myPos = [lat, lng];
+    if (myMarker) {
+      myMarker.setLatLng(myPos);
+    } else {
+      myMarker = L.circleMarker(myPos, {
+        radius: 8,
+        color: "#ffffff",
+        weight: 2.5,
+        fillColor: "#2563eb",
+        fillOpacity: 1,
+      })
+        .addTo(map)
+        .bindPopup("<b>Your location</b>");
+    }
+    updateRouteGuide(forceFit);
+  };
 
   locatedZones.forEach((z) => {
     const lat = Number(z.center_lat);
     const lng = Number(z.center_lng);
     const radius = Number(z.radius_m) || 100;
+    const isActive = activeSched?.zone_id === z.id;
+    const isAssigned = isActive || assignedZoneIds.has(z.id);
+    const stroke = isAssigned ? "#2563eb" : "#097b1c";
+    const fill = isAssigned ? "#3b82f6" : "#0db241";
 
-    L.circle([lat, lng], {
+    const circle = L.circle([lat, lng], {
       radius,
-      color: "#097b1c",
-      fillColor: "#0db241",
-      fillOpacity: 0.2,
-      weight: 2,
+      color: stroke,
+      fillColor: fill,
+      fillOpacity: isActive ? 0.28 : isAssigned ? 0.2 : 0.14,
+      weight: isActive ? 3.5 : isAssigned ? 2.5 : 2,
     })
       .addTo(map)
-      .bindPopup(`<b>${esc(z.zone_name)}</b><br>Coverage area`);
+      .bindTooltip(esc(z.zone_name), {
+        permanent: true,
+        direction: "center",
+      })
+      .bindPopup(
+        `<b>${esc(z.zone_name)}</b>${isActive ? ' <span class="pill in_progress">Active route</span>' : isAssigned ? ' <span class="pill assigned">Assigned</span>' : ""}` +
+          (z.description ? `<br>${esc(z.description)}` : "") +
+          `<br><span class="muted">Coverage radius: ${radius} m</span>` +
+          `<br><a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=driving">Get directions (Google Maps)</a>`,
+      );
 
+    L.circleMarker([lat, lng], {
+      radius: 4,
+      color: "#ffffff",
+      weight: 1.5,
+      fillColor: stroke,
+      fillOpacity: 1,
+      interactive: false,
+    }).addTo(map);
+
+    circle.on("click", () => {
+      targetId = z.id;
+      jumpSelect.value = z.id;
+      updateRouteGuide(true);
+    });
+
+    layerByZone.set(z.id, { zone: z, circle, center: [lat, lng] });
     points.push([lat, lng]);
+
+    const opt = document.createElement("option");
+    opt.value = z.id;
+    opt.textContent = isActive
+      ? `${z.zone_name} (Active route)`
+      : isAssigned
+        ? `${z.zone_name} (Assigned)`
+        : z.zone_name;
+    jumpSelect.appendChild(opt);
   });
 
-  if (points.length) {
+  if (targetId && layerByZone.has(targetId)) {
+    jumpSelect.value = targetId;
+    const entry = layerByZone.get(targetId);
+    map.setView(entry.center, 15);
+    entry.circle.openPopup();
+    renderBanner(entry);
+  } else if (points.length) {
     map.fitBounds(points, {
       padding: [30, 30],
       maxZoom: 16,
@@ -107,10 +365,86 @@ async function loadMap() {
     );
   }
 
+  const startLocalWatch = () => {
+    if (watchId !== null || !("geolocation" in navigator)) return;
+    watchId = navigator.geolocation.watchPosition(
+      (pos) => setMyPosition(pos.coords.latitude, pos.coords.longitude),
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 },
+    );
+  };
+
+  const st = trackingState();
+  if (st.lat != null && st.lng != null) {
+    setMyPosition(st.lat, st.lng, true);
+  } else if (!st.on && targetId && layerByZone.has(targetId)) {
+    startLocalWatch();
+  }
+
+  const unsubTracking = onTrackingChange((next) => {
+    if (location.hash !== "#map") return mapCleanup();
+    if (next.lat != null && next.lng != null) {
+      setMyPosition(next.lat, next.lng);
+    }
+  });
+
+  mapCleanup = () => {
+    unsubTracking();
+    if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+  };
+
+  jumpSelect.onchange = () => {
+    targetId = jumpSelect.value;
+    const entry = layerByZone.get(targetId);
+    if (!entry) {
+      clearRouteLines();
+      renderBanner(null);
+      if (points.length) map.fitBounds(points, { padding: [30, 30], maxZoom: 16 });
+      return;
+    }
+    map.flyTo(entry.center, 16, { duration: 0.6 });
+    entry.circle.openPopup();
+    if (!myPos) startLocalWatch();
+    updateRouteGuide(true);
+  };
+
+  $("#showAllPuroks").onclick = () => {
+    targetId = "";
+    jumpSelect.value = "";
+    clearRouteLines();
+    renderBanner(null);
+    if (points.length) {
+      map.fitBounds(points, { padding: [30, 30], maxZoom: 16 });
+    }
+  };
+
+  $("#locateMeBtn").onclick = () => {
+    if (!("geolocation" in navigator)) {
+      return toast("Geolocation is not supported by this browser.", "err");
+    }
+    const btn = $("#locateMeBtn");
+    btn.disabled = true;
+    btn.textContent = "Locating…";
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        btn.disabled = false;
+        btn.textContent = "📍 My location";
+        setMyPosition(pos.coords.latitude, pos.coords.longitude, true);
+        if (!targetId) map.flyTo(myPos, 16, { duration: 0.6 });
+        myMarker?.openPopup();
+      },
+      (err) => {
+        btn.disabled = false;
+        btn.textContent = "📍 My location";
+        toast(err.message || "Could not get your location.", "err");
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  };
+
   setTimeout(() => map.invalidateSize(), 100);
 }
-
-
 
 async function fetchTasks() {
   const { data, error } = await sb
@@ -137,12 +471,12 @@ function renderTrackBar() {
     return;
   }
   const st = trackingState();
-  el.innerHTML = st.on
+    el.innerHTML = st.on
     ? `<div class="card track on"><b>📍 Sharing your live location with the barangay office</b>${st.demo ? ' <span class="pill missed">DEMO route</span>' : ""}
        <div class="muted">${st.last ? `Last sent ${st.last.toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", second: "2-digit" })}${st.accuracy ? ` · accuracy ±${Math.round(st.accuracy)} m` : ""}` : "Waiting for GPS…"} · Keep this page open.</div>
-       ${st.error ? `<div class="flash err">${esc(st.error)}</div>` : ""}<button class="btn s" id="stopShare" style="background:#6b7280">Stop sharing</button></div>`
+       ${st.error ? `<div class="flash err">${esc(st.error)}</div>` : ""}<div class="actions" style="margin-top:6px"><a href="#map" class="btn s">🧭 View route guide</a><button class="btn s" id="stopShare" style="background:#6b7280">Stop sharing</button></div></div>`
     : `<div class="card track"><b>Location sharing is OFF</b> for this route.${st.error ? `<div class="flash err">${esc(st.error)}</div>` : ""}
-       <div class="actions" style="margin-top:6px"><button class="btn s" id="startShare">Share live location</button>${DEMO ? '<button class="btn s" id="simShare" style="background:#7c3aed">Demo: simulate movement</button>' : ""}</div></div>`;
+       <div class="actions" style="margin-top:6px"><a href="#map" class="btn s">🧭 View route guide</a><button class="btn s" id="startShare">Share live location</button>${DEMO ? '<button class="btn s" id="simShare" style="background:#7c3aed">Demo: simulate movement</button>' : ""}</div></div>`;
   $("#stopShare") &&
     ($("#stopShare").onclick = () => {
       stopTracking();
@@ -309,8 +643,9 @@ async function startDialog(t) {
     }
     if (share) startTracking(s.id);
     const out = await notify("collection_started", { schedule_id: s.id }); // route is started even if SMS fails
-    closeModal();
-    go();
+        closeModal();
+    if (location.hash === "#map") go();
+    else location.hash = "#map";
     if (!out || out.error)
       return toast(
         "Collection started, but the SMS request failed: " +
