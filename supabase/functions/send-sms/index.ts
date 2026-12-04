@@ -4,7 +4,7 @@
  // Secrets: UNISMS_API_KEY, SMS_ENABLED
  // Optional: UNISMS_SENDERNAME
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+import { createClient } from "@supabase/supabase-js";
 import { cors, json, normalizePhone, sendSms } from "../_shared/sms.ts";
 
 function getZoneName(zone: unknown): string {

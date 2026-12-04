@@ -4,7 +4,7 @@
 // and sends ONE SMS per official per report. Run it hourly (see supabase/cron.sql) or from Official > SMS > "Run check now".
 // Deploy:  supabase functions deploy escalate-overdue      Secrets: CRON_SECRET (for the scheduler)
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+import { createClient } from "@supabase/supabase-js";
 import { cors, json, normalizePhone, sendSms } from "../_shared/sms.ts";
 
 function getZoneName(zone: unknown): string {

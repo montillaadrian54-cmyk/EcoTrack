@@ -1,5 +1,5 @@
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+import { createClient } from "@supabase/supabase-js";
 import { cors, json, normalizePhone, sendSms } from "../_shared/sms.ts";
 
 Deno.serve(async (req) => {

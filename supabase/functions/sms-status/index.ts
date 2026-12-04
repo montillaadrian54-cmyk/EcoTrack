@@ -2,7 +2,7 @@
 // Asks UniSMS what happened to messages we sent, and stores the delivery status in sms_notifications.
 // Called from Official > SMS & settings > "Refresh delivery status" (or on a schedule with x-cron-secret).
 // Deploy:  supabase functions deploy sms-status
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+import { createClient } from "@supabase/supabase-js";
 import { cors, json, fetchDeliveryStatus } from "../_shared/sms.ts";
 
 const DELIVERED = ["delivered", "deliver", "success"];

@@ -6,5 +6,11 @@
       "dom.iterable",
       "esnext"
     ]
-  }
+  },
+  "workspace": [
+    "./supabase/functions/escalate-overdue",
+    "./supabase/functions/send-sms",
+    "./supabase/functions/sms-status",
+    "./supabase/functions/test-sms"
+  ]
 }
