@@ -128,7 +128,7 @@ async function loadReportForm() {
         .select("id, report_no")
         .single();
       if (error) throw error;
-      windowglobalThis.__sched = null;
+      globalThis.__sched = null;
       notify("report_submitted", { report_id: data.id });
       toast(`Report ${data.report_no} submitted.`);
       location.hash = "#myreports";
