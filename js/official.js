@@ -25,6 +25,8 @@ import {
 } from "./common.js";
 
 const { user, profile } = await requireRole(["official"]);
+
+const isAdmin = profile.is_admin === true;
 shell({
   title: "Barangay Official",
   profile,
@@ -930,7 +932,7 @@ async function loadZones() {
   };
 }
 
-// ================= USERS =================
+ // ================= USERS =================
 async function loadUsers() {
   const users = await q(
     sb
@@ -938,67 +940,152 @@ async function loadUsers() {
       .select("*, collection_zones(zone_name)")
       .order("created_at", { ascending: false }),
   );
+
   $("#view-users").innerHTML =
-    `<h1>Accounts</h1><div class="note">New residents register themselves. To create a collector or official, have them register, then change their role here. Officials need a phone number to receive overdue-report SMS alerts.</div>
-  <div class="card"><div class="sc"><table><tr><th>Name</th><th>Phone</th><th>Purok</th><th>Role</th><th>Active</th></tr>
-  ${users
-    .map(
-      (
-        u,
-      ) => `<tr><td>${esc(u.full_name)}</td><td>${u.phone_number ? esc(u.phone_number) : '<span class="pill missed">no phone</span>'} <button class="btn s" data-p="${u.id}">Edit</button></td><td>${esc(u.collection_zones?.zone_name || "—")}</td>
-   <td><select data-role="${u.id}" ${u.id === user.id ? "disabled" : ""}>${["resident", "collector", "official"].map((r) => `<option ${u.role === r ? "selected" : ""}>${r}</option>`).join("")}</select></td>
-   <td><input type="checkbox" data-act="${u.id}" ${u.is_active ? "checked" : ""} ${u.id === user.id ? "disabled" : ""}></td></tr>`,
-    )
-    .join("")}</table></div></div>`;
-  $$("#view-users [data-role]").forEach(
-    (s) =>
-      (s.onchange = async () => {
-        const { error } = await sb
-          .from("profiles")
-          .update({ role: s.value })
-          .eq("id", s.dataset.role);
-        toast(error ? error.message : "Role updated.", error ? "err" : "ok");
-      }),
+    `<h1>Accounts</h1>
+    <div class="note">
+      New residents register themselves. To create a collector or official,
+      have them register, then an Administrator can change their role.
+      Officials need a phone number to receive overdue-report SMS alerts.
+    </div>
+
+    <div class="card">
+      <div class="sc">
+        <table>
+          <tr>
+            <th>Name</th>
+            <th>Phone</th>
+            <th>Purok</th>
+            <th>Role</th>
+            <th>Active</th>
+          </tr>
+
+          ${users.map((u) => {
+            const protectedAccount = u.is_admin || u.id === user.id;
+
+            return `<tr>
+              <td>
+                ${esc(u.full_name)}
+                ${u.is_admin ? '<span class="pill">Administrator</span>' : ""}
+              </td>
+
+              <td>
+                ${u.phone_number
+                  ? esc(u.phone_number)
+                  : '<span class="pill missed">no phone</span>'}
+                ${
+                  isAdmin && !protectedAccount
+                    ? `<button class="btn s" data-p="${u.id}">Edit</button>`
+                    : ""
+                }
+              </td>
+
+              <td>${esc(u.collection_zones?.zone_name || "—")}</td>
+
+              <td>
+                ${
+                  isAdmin && !protectedAccount
+                    ? `<select data-role="${u.id}">
+                        ${["resident", "collector", "official"]
+                          .map(
+                            (r) =>
+                              `<option value="${r}" ${
+                                u.role === r ? "selected" : ""
+                              }>${r}</option>`,
+                          )
+                          .join("")}
+                      </select>`
+                    : esc(u.role)
+                }
+              </td>
+
+              <td>
+                ${
+                  isAdmin && !protectedAccount
+                    ? `<input type="checkbox"
+                        data-act="${u.id}"
+                        ${u.is_active ? "checked" : ""}>`
+                    : u.is_active
+                      ? "Active"
+                      : "Inactive"
+                }
+              </td>
+            </tr>`;
+          }).join("")}
+        </table>
+      </div>
+    </div>`;
+
+  // Role changes: Administrator only
+  $$("#view-users [data-role]").forEach((s) =>
+    (s.onchange = async () => {
+      const { error } = await sb
+        .from("profiles")
+        .update({ role: s.value })
+        .eq("id", s.dataset.role);
+
+      toast(
+        error ? error.message : "Role updated.",
+        error ? "err" : "ok",
+      );
+
+      if (!error) loadUsers();
+    }),
   );
-  $$("#view-users [data-act]").forEach(
-    (c) =>
-      (c.onchange = async () => {
-        const { error } = await sb
-          .from("profiles")
-          .update({ is_active: c.checked })
-          .eq("id", c.dataset.act);
-        toast(
-          error
-            ? error.message
-            : c.checked
-              ? "Account activated."
-              : "Account deactivated.",
-          error ? "err" : "ok",
-        );
-      }),
+
+  // Account activation: Administrator only
+  $$("#view-users [data-act]").forEach((c) =>
+    (c.onchange = async () => {
+      const { error } = await sb
+        .from("profiles")
+        .update({ is_active: c.checked })
+        .eq("id", c.dataset.act);
+
+      toast(
+        error
+          ? error.message
+          : c.checked
+            ? "Account activated."
+            : "Account deactivated.",
+        error ? "err" : "ok",
+      );
+
+      if (!error) loadUsers();
+    }),
   );
-  $$("#view-users [data-p]").forEach(
-    (b) =>
-      (b.onclick = async () => {
-        const v = prompt("Mobile number (09xxxxxxxxx):");
-        if (v == null) return;
-        const d = v.replace(/\D/g, ""),
-          p =
-            d.length === 12 && d.startsWith("63")
-              ? "0" + d.slice(2)
-              : d.length === 10 && d[0] === "9"
-                ? "0" + d
-                : d;
-        if (!/^09\d{9}$/.test(p)) return toast("Invalid mobile number.", "err");
-        const { error } = await sb
-          .from("profiles")
-          .update({ phone_number: p })
-          .eq("id", b.dataset.p);
-        toast(error ? error.message : "Phone saved.", error ? "err" : "ok");
-        loadUsers();
-      }),
+
+  // Phone number editing: Administrator only
+  $$("#view-users [data-p]").forEach((b) =>
+    (b.onclick = async () => {
+      const v = prompt("Mobile number (09xxxxxxxxx):");
+      if (v == null) return;
+
+      const d = v.replace(/\D/g, ""),
+        p =
+          d.length === 12 && d.startsWith("63")
+            ? "0" + d.slice(2)
+            : d.length === 10 && d[0] === "9"
+              ? "0" + d
+              : d;
+
+      if (!/^09\d{9}$/.test(p))
+        return toast("Invalid mobile number.", "err");
+
+      const { error } = await sb
+        .from("profiles")
+        .update({ phone_number: p })
+        .eq("id", b.dataset.p);
+
+      toast(
+        error ? error.message : "Phone saved.",
+        error ? "err" : "ok",
+      );
+
+      if (!error) loadUsers();
+    }),
   );
 }
+
 
 // ================= SMS & SETTINGS =================
 async function loadSms() {

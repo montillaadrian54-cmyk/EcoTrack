@@ -84,26 +84,36 @@ export function toast(msg, type = "ok") {
 export async function requireRole(roles) {
   const {
     data: { session },
+    error: sessionError,
   } = await sb.auth.getSession();
-  if (!session) {
-    location.href = "index.html";
-    throw new Error("not signed in");
+
+  if (sessionError) {
+    console.error("Session error:", sessionError);
+    throw new Error("Unable to verify your session. Please refresh.");
   }
+
+  if (!session) {
+    location.replace("index.html");
+    throw new Error("Not signed in.");
+  }
+
   const { data: profile, error } = await sb
     .from("profiles")
     .select("*, collection_zones(zone_name)")
     .eq("id", session.user.id)
     .single();
-  if (
-    error ||
-    !profile ||
-    !profile.is_active ||
-    !roles.includes(profile.role)
-  ) {
-    await sb.auth.signOut();
-    location.href = "index.html?denied=1";
-    throw new Error("access denied");
+
+  if (error) {
+    console.error("Profile loading error:", error);
+    throw new Error("Unable to load your account. Please try again.");
   }
+
+  if (!profile || !profile.is_active || !roles.includes(profile.role)) {
+    await sb.auth.signOut({ scope: "local" });
+    location.replace("index.html?denied=1");
+    throw new Error("Access denied.");
+  }
+
   return { user: session.user, profile };
 }
 
@@ -112,10 +122,9 @@ export async function signOut() {
 
   if (error) {
     console.error("Supabase sign-out error:", error);
+    toast("Unable to log out. Please try again.", "err");
+    return;
   }
-
-  // Clear this browser's persisted Supabase session as a fallback.
-  localStorage.removeItem("sb-ccbteodopnjfvlqygybs-auth-token");
 
   location.replace("./index.html?logout=1");
 }
@@ -227,7 +236,7 @@ export function shell({ title, profile, tabs }) {
     )
     .join("")}
 </nav>
-      <div class="side-foot"><div class="who">${esc(profile.full_name)}<small>${esc(profile.role)}</small></div>
+      <div class="side-foot"><div class="who">${esc(profile.full_name)}<small>${profile.is_admin ? "Administrator" : esc(profile.role)}</small></div>
         <a href="#" id="logout" class="logout">Log out</a></div>
     </aside>
     <main class="container">${tabs.map(([id]) => `<section class="view" id="view-${id}" hidden></section>`).join("")}</main>
