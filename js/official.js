@@ -963,6 +963,15 @@ async function loadUsers() {
       );
     }
 
+     // Administrator first, then other accounts from oldest to newest.
+    users.sort((a, b) => {
+      if (a.is_admin !== b.is_admin) {
+        return a.is_admin ? -1 : 1;
+      }
+
+      return new Date(a.created_at || 0) - new Date(b.created_at || 0);
+    });
+    
     $("#view-users").innerHTML = `
       <h1>Account management</h1>
 
