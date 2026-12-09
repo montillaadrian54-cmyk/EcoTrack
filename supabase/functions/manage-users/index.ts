@@ -10,7 +10,7 @@
 // Optional:
 // INVITE_REDIRECT_URL
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -44,10 +44,17 @@ function cleanText(value: unknown): string | null {
 const allowedRoles = ["resident", "official", "collector"];
 
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
-  }
+  console.log("manage-users: request received", req.method);
 
+  if (req.method === "OPTIONS") {
+    console.log("manage-users: handling OPTIONS preflight");
+
+    return new Response("ok", {
+      status: 200,
+      headers: corsHeaders,
+    });
+  }
+  
   if (req.method !== "POST") {
     return json({ error: "Method not allowed." }, 405);
   }
