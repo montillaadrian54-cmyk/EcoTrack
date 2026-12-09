@@ -1064,7 +1064,7 @@ async function loadUsers() {
                     <td>${esc(u.email || "—")}</td>
                     <td>${esc(u.phone_number || "—")}</td>
                     <td>${esc(u.collection_zones?.zone_name || "—")}</td>
-                    <td>${esc(u.role)}</td>
+                    <td>${u.is_admin === true ? "Admin" : esc(u.role.charAt(0).toUpperCase() + u.role.slice(1))}</td>
 
                     <td>
                       <span class="pill ${
