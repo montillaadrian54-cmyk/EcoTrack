@@ -1585,13 +1585,16 @@ async function loadLive() {
 
   live = st;
 
-  const icon = (r) =>
-    L.divIcon({
-      className: "trk",
-      iconSize: [44, 44],
-      iconAnchor: [22, 22],
-      html: `<div class="truck" style="background:${r.color}">🚛</div><div class="tl">${esc(r.name)}</div>`,
-    });
+  
+const icon = (r) =>
+  L.divIcon({
+    className: "trk",
+    iconSize: [44, 44],
+    iconAnchor: [22, 22],
+    shadowSize: [0, 0],
+    html: `<div class="truck" style="background:${r.color}">🚛</div><div class="tl">${esc(r.name)}</div>`,
+  });
+
 
   function animateTo(r, to) {
     const from = r.cur || to;
