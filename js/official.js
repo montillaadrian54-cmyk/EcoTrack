@@ -1048,8 +1048,7 @@ async function loadUsers() {
                 const protectedAccount = u.is_admin === true;
                 const canDelete =
                   !protectedAccount &&
-                  ["official", "collector"].includes(u.role);
-
+                  ["resident", "official", "collector"].includes(u.role);
                 return `
                   <tr>
                     <td>
@@ -1356,14 +1355,14 @@ async function loadUsers() {
           if (
             !account ||
             account.is_admin ||
-            !["official", "collector"].includes(account.role)
+            !["resident", "official", "collector"].includes(account.role)
           ) {
             return;
           }
 
           if (
             !confirm(
-              `Permanently delete ${account.full_name}'s account?\n\nThis cannot be undone. If the account has related collection or report history, deletion may be blocked. Deactivation is safer.`,
+              `Permanently delete ${account.full_name}'s account?\n\nAccounts with existing report history cannot be deleted. Deactivate those accounts instead to preserve their records.`
             )
           ) {
             return;
