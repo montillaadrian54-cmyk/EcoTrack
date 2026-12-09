@@ -933,158 +933,478 @@ async function loadZones() {
 }
 
  // ================= USERS =================
+
 async function loadUsers() {
-  const users = await q(
-    sb
-      .from("profiles")
-      .select("*, collection_zones(zone_name)")
-      .order("created_at", { ascending: false }),
-  );
+  try {
+    const zones = await zonesList();
 
-  $("#view-users").innerHTML =
-    `<h1>Accounts</h1>
-    <div class="note">
-      New residents register themselves. To create a collector or official,
-      have them register, then an Administrator can change their role.
-      Officials need a phone number to receive overdue-report SMS alerts.
-    </div>
+    let users = [];
 
-    <div class="card">
-      <div class="sc">
-        <table>
-          <tr>
-            <th>Name</th>
-            <th>Phone</th>
-            <th>Purok</th>
-            <th>Role</th>
-            <th>Active</th>
-          </tr>
+    if (isAdmin) {
+      // Administrators retrieve profiles and Auth email addresses
+      // through the protected Edge Function.
+      const { data, error } = await sb.functions.invoke("manage-users", {
+        body: { action: "list" },
+      });
 
-          ${users.map((u) => {
-            const protectedAccount = u.is_admin || u.id === user.id;
+      if (error) throw error;
+      if (!data?.success) {
+        throw new Error(data?.error || "Unable to retrieve accounts.");
+      }
 
-            return `<tr>
-              <td>
-                ${esc(u.full_name)}
-                ${u.is_admin ? '<span class="pill">Administrator</span>' : ""}
-              </td>
+      users = data.users || [];
+    } else {
+      // Regular officials can only view profile information.
+      users = await q(
+        sb
+          .from("profiles")
+          .select("*, collection_zones(zone_name)")
+          .order("created_at", { ascending: false }),
+      );
+    }
 
-              <td>
-                ${u.phone_number
-                  ? esc(u.phone_number)
-                  : '<span class="pill missed">no phone</span>'}
-                ${
-                  isAdmin && !protectedAccount
-                    ? `<button class="btn s" data-p="${u.id}">Edit</button>`
-                    : ""
-                }
-              </td>
+    $("#view-users").innerHTML = `
+      <h1>Account management</h1>
 
-              <td>${esc(u.collection_zones?.zone_name || "—")}</td>
+      ${
+        isAdmin
+          ? `<form class="card stack" id="inviteUserForm">
+              <h2>Invite a new account</h2>
+              <p class="muted">
+                Send an email invitation to a new official or collector.
+                They will set their own password.
+              </p>
 
-              <td>
-                ${
-                  isAdmin && !protectedAccount
-                    ? `<select data-role="${u.id}">
-                        ${["resident", "collector", "official"]
-                          .map(
-                            (r) =>
-                              `<option value="${r}" ${
-                                u.role === r ? "selected" : ""
-                              }>${r}</option>`,
-                          )
-                          .join("")}
-                      </select>`
-                    : esc(u.role)
-                }
-              </td>
+              <div class="fg">
+                <label>
+                  Full name
+                  <input name="full_name" required maxlength="120">
+                </label>
 
-              <td>
-                ${
-                  isAdmin && !protectedAccount
-                    ? `<input type="checkbox"
-                        data-act="${u.id}"
-                        ${u.is_active ? "checked" : ""}>`
-                    : u.is_active
-                      ? "Active"
-                      : "Inactive"
-                }
-              </td>
-            </tr>`;
-          }).join("")}
-        </table>
+                <label>
+                  Email address
+                  <input name="email" type="email" required>
+                </label>
+
+                <label>
+                  Phone number
+                  <input name="phone_number" type="tel" maxlength="20">
+                </label>
+
+                <label>
+                  Account role
+                  <select name="role" required>
+                    <option value="collector">Collector</option>
+                    <option value="official">Official</option>
+                  </select>
+                </label>
+
+                <label>
+                  Assigned purok (optional)
+                  <select name="zone_id">
+                    <option value="">No assigned purok</option>
+                    ${zones.map(
+                      (z) =>
+                        `<option value="${z.id}">${esc(z.zone_name)}</option>`,
+                    ).join("")}
+                  </select>
+                </label>
+              </div>
+
+              <button class="btn" type="submit">Send invitation</button>
+            </form>`
+          : `<div class="note">
+              You can view registered accounts. Only administrators can
+              invite or manage accounts.
+            </div>`
+      }
+
+      <div class="card">
+        <h2>Registered accounts</h2>
+
+        <div class="sc">
+          <table>
+            <tr>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Phone</th>
+              <th>Purok</th>
+              <th>Role</th>
+              <th>Status</th>
+              ${isAdmin ? "<th>Actions</th>" : ""}
+            </tr>
+
+            ${
+              users.map((u) => {
+                const protectedAccount = u.is_admin === true;
+                const canDelete =
+                  !protectedAccount &&
+                  ["official", "collector"].includes(u.role);
+
+                return `
+                  <tr>
+                    <td>
+                      <b>${esc(u.full_name)}</b>
+                      ${
+                        protectedAccount
+                          ? '<span class="pill">Administrator</span>'
+                          : ""
+                      }
+                    </td>
+
+                    <td>${esc(u.email || "—")}</td>
+                    <td>${esc(u.phone_number || "—")}</td>
+                    <td>${esc(u.collection_zones?.zone_name || "—")}</td>
+                    <td>${esc(u.role)}</td>
+
+                    <td>
+                      <span class="pill ${
+                        u.is_active ? "resolved" : "missed"
+                      }">
+                        ${u.is_active ? "Active" : "Inactive"}
+                      </span>
+                    </td>
+
+                    ${
+                      isAdmin
+                        ? `<td>
+                            ${
+                              protectedAccount
+                                ? '<span class="muted">Protected</span>'
+                                : `
+                                  <div class="actions">
+                                    <button
+                                      class="btn s"
+                                      type="button"
+                                      data-edit-user="${u.id}"
+                                    >Edit</button>
+
+                                    <button
+                                      class="btn s"
+                                      type="button"
+                                      data-toggle-user="${u.id}"
+                                      data-active="${!u.is_active}"
+                                    >${u.is_active ? "Deactivate" : "Activate"}</button>
+
+                                    ${
+                                      canDelete
+                                        ? `<button
+                                            class="btn s danger"
+                                            type="button"
+                                            data-delete-user="${u.id}"
+                                          >Delete</button>`
+                                        : ""
+                                    }
+                                  </div>
+                                `
+                            }
+                          </td>`
+                        : ""
+                    }
+                  </tr>
+                `;
+              }).join("") ||
+              `<tr>
+                <td colspan="${isAdmin ? 7 : 6}" class="muted">
+                  No registered accounts found.
+                </td>
+              </tr>`
+            }
+          </table>
+        </div>
       </div>
-    </div>`;
+    `;
 
-  // Role changes: Administrator only
-  $$("#view-users [data-role]").forEach((s) =>
-    (s.onchange = async () => {
-      const { error } = await sb
-        .from("profiles")
-        .update({ role: s.value })
-        .eq("id", s.dataset.role);
+    // -----------------------------------------------
+    // INVITE ACCOUNT
+    // -----------------------------------------------
+    if (isAdmin) {
+      $("#inviteUserForm").onsubmit = async (e) => {
+        e.preventDefault();
 
-      toast(
-        error ? error.message : "Role updated.",
-        error ? "err" : "ok",
-      );
+        const form = e.target;
+        const submitButton = form.querySelector('button[type="submit"]');
 
-      if (!error) loadUsers();
-    }),
-  );
+        const body = {
+          action: "invite",
+          full_name: form.elements.namedItem("full_name").value.trim(),
+          email: form.elements.namedItem("email").value.trim(),
+          phone_number:
+            form.elements.namedItem("phone_number").value.trim() || null,
+          role: form.elements.namedItem("role").value,
+          zone_id: form.elements.namedItem("zone_id").value || null,
+        };
 
-  // Account activation: Administrator only
-  $$("#view-users [data-act]").forEach((c) =>
-    (c.onchange = async () => {
-      const { error } = await sb
-        .from("profiles")
-        .update({ is_active: c.checked })
-        .eq("id", c.dataset.act);
+        if (!body.full_name || !body.email) {
+          return toast("Please complete the required fields.", "err");
+        }
 
-      toast(
-        error
-          ? error.message
-          : c.checked
-            ? "Account activated."
-            : "Account deactivated.",
-        error ? "err" : "ok",
-      );
+        submitButton.disabled = true;
+        submitButton.textContent = "Sending invitation...";
 
-      if (!error) loadUsers();
-    }),
-  );
+        try {
+          const { data, error } = await sb.functions.invoke("manage-users", {
+            body,
+          });
 
-  // Phone number editing: Administrator only
-  $$("#view-users [data-p]").forEach((b) =>
-    (b.onclick = async () => {
-      const v = prompt("Mobile number (09xxxxxxxxx):");
-      if (v == null) return;
+          if (error) throw error;
+          if (!data?.success) {
+            throw new Error(data?.error || "Unable to send invitation.");
+          }
 
-      const d = v.replace(/\D/g, ""),
-        p =
-          d.length === 12 && d.startsWith("63")
-            ? "0" + d.slice(2)
-            : d.length === 10 && d[0] === "9"
-              ? "0" + d
-              : d;
+          toast(data.message || "Invitation sent successfully.");
+          await loadUsers();
+        } catch (error) {
+          console.error("Invitation error:", error);
+          toast(error.message || "Unable to send invitation.", "err");
+          submitButton.disabled = false;
+          submitButton.textContent = "Send invitation";
+        }
+      };
 
-      if (!/^09\d{9}$/.test(p))
-        return toast("Invalid mobile number.", "err");
+      // -----------------------------------------------
+      // EDIT ACCOUNT
+      // -----------------------------------------------
+      $$("#view-users [data-edit-user]").forEach((button) => {
+        button.onclick = () => {
+          const account = users.find(
+            (u) => u.id === button.dataset.editUser,
+          );
 
-      const { error } = await sb
-        .from("profiles")
-        .update({ phone_number: p })
-        .eq("id", b.dataset.p);
+          if (!account || account.is_admin) return;
 
-      toast(
-        error ? error.message : "Phone saved.",
-        error ? "err" : "ok",
-      );
+          openModal(`
+            <h2>Edit account</h2>
 
-      if (!error) loadUsers();
-    }),
-  );
+            <form id="editUserForm" class="stack">
+              <input type="hidden" name="user_id" value="${esc(account.id)}">
+
+              <label>
+                Full name
+                <input
+                  name="full_name"
+                  required
+                  maxlength="120"
+                  value="${esc(account.full_name || "")}"
+                >
+              </label>
+
+              <label>
+                Phone number
+                <input
+                  name="phone_number"
+                  type="tel"
+                  maxlength="20"
+                  value="${esc(account.phone_number || "")}"
+                >
+              </label>
+
+              <label>
+                Assigned purok
+                <select name="zone_id">
+                  <option value="">No assigned purok</option>
+                  ${zones.map(
+                    (z) => `
+                      <option
+                        value="${z.id}"
+                        ${account.zone_id === z.id ? "selected" : ""}
+                      >${esc(z.zone_name)}</option>
+                    `,
+                  ).join("")}
+                </select>
+              </label>
+
+              <label>
+                Account role
+                <select name="role">
+                  ${["resident", "official", "collector"].map(
+                    (role) => `
+                      <option
+                        value="${role}"
+                        ${account.role === role ? "selected" : ""}
+                      >${role.charAt(0).toUpperCase() + role.slice(1)}</option>
+                    `,
+                  ).join("")}
+                </select>
+              </label>
+
+              <div class="actions">
+                <button class="btn" type="submit">Save changes</button>
+                <button class="btn s" type="button" id="cancelEditUser">
+                  Cancel
+                </button>
+              </div>
+            </form>
+          `);
+
+          $("#cancelEditUser").onclick = closeModal;
+
+          $("#editUserForm").onsubmit = async (e) => {
+            e.preventDefault();
+
+            const form = e.target;
+            const submitButton = form.querySelector('button[type="submit"]');
+
+            const body = {
+              action: "update",
+              user_id: form.elements.namedItem("user_id").value,
+              full_name: form.elements.namedItem("full_name").value.trim(),
+              phone_number:
+                form.elements.namedItem("phone_number").value.trim() || null,
+              zone_id: form.elements.namedItem("zone_id").value || null,
+              role: form.elements.namedItem("role").value,
+            };
+
+            if (!body.full_name) {
+              return toast("Full name is required.", "err");
+            }
+
+            submitButton.disabled = true;
+            submitButton.textContent = "Saving...";
+
+            try {
+              const { data, error } = await sb.functions.invoke(
+                "manage-users",
+                { body },
+              );
+
+              if (error) throw error;
+              if (!data?.success) {
+                throw new Error(data?.error || "Unable to update account.");
+              }
+
+              closeModal();
+              toast(data.message || "Account updated successfully.");
+              await loadUsers();
+            } catch (error) {
+              console.error("Account update error:", error);
+              toast(error.message || "Unable to update account.", "err");
+              submitButton.disabled = false;
+              submitButton.textContent = "Save changes";
+            }
+          };
+        };
+      });
+
+      // -----------------------------------------------
+      // ACTIVATE / DEACTIVATE ACCOUNT
+      // -----------------------------------------------
+      $$("#view-users [data-toggle-user]").forEach((button) => {
+        button.onclick = async () => {
+          const userId = button.dataset.toggleUser;
+          const activate = button.dataset.active === "true";
+          const account = users.find((u) => u.id === userId);
+
+          if (!account || account.is_admin) return;
+
+          const actionText = activate ? "activate" : "deactivate";
+
+          if (
+            !confirm(
+              `Are you sure you want to ${actionText} ${account.full_name}'s account?`,
+            )
+          ) {
+            return;
+          }
+
+          button.disabled = true;
+
+          try {
+            const { data, error } = await sb.functions.invoke(
+              "manage-users",
+              {
+                body: {
+                  action: "set_active",
+                  user_id: userId,
+                  is_active: activate,
+                },
+              },
+            );
+
+            if (error) throw error;
+            if (!data?.success) {
+              throw new Error(data?.error || "Unable to change account status.");
+            }
+
+            toast(data.message || "Account status updated.");
+            await loadUsers();
+          } catch (error) {
+            console.error("Account status error:", error);
+            toast(error.message || "Unable to change account status.", "err");
+            button.disabled = false;
+          }
+        };
+      });
+
+      // -----------------------------------------------
+      // PERMANENT DELETE ACCOUNT
+      // -----------------------------------------------
+      $$("#view-users [data-delete-user]").forEach((button) => {
+        button.onclick = async () => {
+          const userId = button.dataset.deleteUser;
+          const account = users.find((u) => u.id === userId);
+
+          if (
+            !account ||
+            account.is_admin ||
+            !["official", "collector"].includes(account.role)
+          ) {
+            return;
+          }
+
+          if (
+            !confirm(
+              `Permanently delete ${account.full_name}'s account?\n\nThis cannot be undone. If the account has related collection or report history, deletion may be blocked. Deactivation is safer.`,
+            )
+          ) {
+            return;
+          }
+
+          button.disabled = true;
+          button.textContent = "Deleting...";
+
+          try {
+            const { data, error } = await sb.functions.invoke(
+              "manage-users",
+              {
+                body: {
+                  action: "delete",
+                  user_id: userId,
+                },
+              },
+            );
+
+            if (error) throw error;
+            if (!data?.success) {
+              throw new Error(data?.error || "Unable to delete account.");
+            }
+
+            toast(data.message || "Account deleted successfully.");
+            await loadUsers();
+          } catch (error) {
+            console.error("Account deletion error:", error);
+            toast(error.message || "Unable to delete account.", "err");
+            button.disabled = false;
+            button.textContent = "Delete";
+          }
+        };
+      });
+    }
+  } catch (error) {
+    console.error("Load users error:", error);
+
+    $("#view-users").innerHTML = `
+      <h1>Account management</h1>
+      <div class="flash err">
+        Unable to load accounts: ${esc(error.message || "Unknown error")}
+      </div>
+      <button class="btn" id="retryUsers">Try again</button>
+    `;
+
+    $("#retryUsers").onclick = loadUsers;
+  }
 }
+
 
 
 // ================= SMS & SETTINGS =================
