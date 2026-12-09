@@ -505,19 +505,64 @@ Deno.serve(async (req) => {
       });
     }
 
+   
     // --------------------------------------------------
     // ACTION: PERMANENT DELETE
     // --------------------------------------------------
     if (action === "delete") {
-      // Protect resident records and history.
-      // Deletion is limited to non-admin personnel accounts.
-      if (target.role !== "official" && target.role !== "collector") {
+      if (
+        target.role !== "resident" &&
+        target.role !== "official" &&
+        target.role !== "collector"
+      ) {
         return json({
-          error:
-            "Only Official or Collector accounts can be permanently deleted here. Resident accounts are protected.",
+          error: "This account type cannot be deleted.",
         }, 403);
       }
 
+      // Residents with report history must be preserved.
+      if (target.role === "resident") {
+        const [
+          { count: reportCount, error: reportError },
+          { count: updateCount, error: updateError },
+        ] = await Promise.all([
+          admin
+            .from("missed_pickup_reports")
+            .select("*", { count: "exact", head: true })
+            .eq("resident_id", targetId),
+
+          admin
+            .from("report_updates")
+            .select("*", { count: "exact", head: true })
+            .eq("updated_by", targetId),
+        ]);
+
+        if (reportError || updateError) {
+          console.error("Resident history check failed:", {
+            reportError,
+            updateError,
+          });
+
+          return json({
+            error: "Unable to verify resident history. Please try again.",
+          }, 500);
+        }
+
+        if ((reportCount ?? 0) > 0 || (updateCount ?? 0) > 0) {
+          return json({
+            error:
+              "This resident has existing reports or report history. Deactivate the account instead to preserve those records.",
+            protected_records: {
+              missed_pickup_reports: reportCount ?? 0,
+              report_updates: updateCount ?? 0,
+            },
+          }, 409);
+        }
+      }
+
+      // Delete the Auth user. The linked profile is removed by
+      // the existing profiles.id -> auth.users.id CASCADE relationship.
+      // SMS recipient references are automatically set to NULL.
       const { error: deleteError } = await admin.auth.admin.deleteUser(
         targetId,
       );
@@ -527,7 +572,7 @@ Deno.serve(async (req) => {
 
         return json({
           error:
-            "This account could not be deleted. It may have related collection or report history. Deactivate it instead to preserve records.",
+            "This account could not be deleted because it may still have related records. Deactivate it instead to preserve its history.",
         }, 409);
       }
 
@@ -552,7 +597,7 @@ Deno.serve(async (req) => {
         message: "Account permanently deleted.",
       });
     }
-
+    
     return json({ error: "Unsupported action." }, 400);
   } catch (error) {
     console.error("manage-users error:", error);
