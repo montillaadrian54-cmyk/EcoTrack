@@ -1,3 +1,4 @@
+
 import {
   startTracking,
   startSimulation,
@@ -558,9 +559,13 @@ async function fetchTasks() {
   return data || [];
 }
 
+const today = todayManila();
+
 let activeRoute = null;
 
 const DEMO = new URLSearchParams(location.search).has("demo");
+
+// ---- live-location banner (shown while a route is in progress) ----
 
 function renderTrackBar() {
   const el = $("#trackBar");
@@ -664,194 +669,173 @@ async function loadTasks() {
       ),
     );
 
-  const taskCards = tasks.length
-    ? tasks
-        .map((t) => {
-          const s = t.collection_schedules;
-          const r = t.missed_pickup_reports;
-          const due = s && s.collection_date <= todayManila();
+  
+  $("#view-tasks").innerHTML =
+    `<h1>My assigned tasks</h1>
+     <div id="trackBar"></div>
 
-          return `<div class="card task">
-            <div>
-              ${label(t)}
-              ${
-                r?.latitude != null && r?.longitude != null
+     <!-- PROPOSE PICKUP SCHEDULE -->
+     <div class="card task" style="
+       padding: 22px;
+       margin-bottom: 22px;
+       border-top: 4px solid #16834a;
+     ">
+       <div style="
+         display: flex;
+         align-items: center;
+         gap: 12px;
+         margin-bottom: 8px;
+       ">
+         <div style="
+           background: #e4f5eb;
+           color: #16834a;
+           width: 45px;
+           height: 45px;
+           border-radius: 12px;
+           display: flex;
+           align-items: center;
+           justify-content: center;
+           font-size: 23px;
+         ">📅</div>
+
+         <div>
+           <h2 style="margin: 0;">Propose a Pickup Schedule</h2>
+           <small class="muted">New collection schedule request</small>
+         </div>
+       </div>
+
+       
+       <div class="stack">
+
+         <label style="display: block;">
+           <span style="font-weight: 600;">📆 Collection Date</span>
+           <input
+             type="date"
+             id="proposedCollectionDate"
+             min="${today}"
+             required
+             style="width: 100%; box-sizing: border-box; margin-top: 7px;"
+           >
+           <small class="muted">
+             You can only select today or a future date.
+           </small>
+         </label>
+
+         <label style="display: block;">
+           <span style="font-weight: 600;">🕒 Collection Time</span>
+           <input
+             type="time"
+             id="proposedCollectionTime"
+             required
+             style="width: 100%; box-sizing: border-box; margin-top: 7px;"
+           >
+         </label>
+
+         <label style="display: block;">
+           <span style="font-weight: 600;">📍 Barangay Zone / Purok</span>
+           <select
+             id="proposedCollectionZone"
+             required
+             style="width: 100%; box-sizing: border-box; margin-top: 7px;"
+           >
+             <option value="">Select Purok</option>
+             ${(proposalZones || [])
+               .map(
+                 (z) =>
+                   `<option value="${z.id}">${esc(z.zone_name)}</option>`,
+               )
+               .join("")}
+           </select>
+         </label>
+
+         <label style="display: block;">
+           <span style="font-weight: 600;">♻️ Waste Type</span>
+           <select
+             id="proposedWasteType"
+             required
+             style="width: 100%; box-sizing: border-box; margin-top: 7px;"
+           >
+             <option value="General waste">General waste</option>
+             <option value="Biodegradable">Biodegradable</option>
+             <option value="Recyclables">Recyclables</option>
+             <option value="Hazardous">Hazardous</option>
+           </select>
+         </label>
+
+         <button
+           class="btn"
+           type="button"
+           id="submitProposedSchedule"
+           style="
+             width: 100%;
+             background: #16834a;
+             margin-top: 8px;
+             padding: 12px;
+             font-weight: 600;
+           "
+         >
+           📤 Submit Schedule
+         </button>
+       </div>
+
+       <div style="
+         background: #f0f7ff;
+         border: 1px solid #c9e1fa;
+         border-radius: 10px;
+         padding: 12px;
+         margin-top: 18px;
+       ">
+         <div style="font-weight: 600; color: #2563a6;">
+           ℹ️ Important Reminder
+         </div>
+         <small style="color: #475569;">
+           Your proposed pickup schedule must be reviewed and
+           confirmed by a barangay official before it becomes
+           an official collection schedule.
+         </small>
+       </div>
+     </div>
+
+     <!-- EXISTING ASSIGNED TASKS -->
+     <h2 style="margin-top: 24px;">My Assigned Tasks</h2>` +
+
+    (tasks.length
+      ? tasks
+          .map((t) => {
+            const s = t.collection_schedules;
+            const r = t.missed_pickup_reports;
+            const due = s && s.collection_date <= today;
+
+            return `<div class="card task">
+              <div>
+                ${label(t)}
+                ${r?.latitude != null && r?.longitude != null
                   ? `<div><a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${r.latitude}&mlon=${r.longitude}#map=18/${r.latitude}/${r.longitude}">Open location in map</a></div>`
-                  : ""
-              }
-            </div>
+                  : ""}
+              </div>
 
-            <div class="actions">
-              ${
-                s
-                  ? (s.collection_date === todayManila() &&
-                    ["scheduled", "delayed"].includes(s.status)
-                      ? `<button class="btn s go" data-start-route="${s.id}">▶ Start collection</button>`
-                      : "") +
-                    (due
-                      ? `<button class="btn s" data-rec="${s.id}">${s.status === "scheduled" ? "Record outcome" : "Finish / update outcome"}</button>`
-                      : '<span class="muted">Not due yet</span>') +
-                    (s.started_at
-                      ? `<div class="muted">Started ${fmtDateTime(s.started_at)}</div>`
-                      : "")
-                  : `${t.status === "assigned" ? `<button class="btn s" data-start="${t.id}">Start follow-up</button>` : ""}
-                     <button class="btn s" data-done="${t.id}">Mark resolved</button>`
-              }
-            </div>
-          </div>`;
-        })
-        .join("")
-    : '<div class="card muted">No pending tasks.</div>';
+              <div class="actions">
+                ${
+                  s
+                    ? (s.collection_date === today &&
+                      ["scheduled", "delayed"].includes(s.status)
+                        ? `<button class="btn s go" data-start-route="${s.id}">▶ Start collection</button>`
+                        : "") +
+                      (due
+                        ? `<button class="btn s" data-rec="${s.id}">${s.status === "scheduled" ? "Record outcome" : "Finish / update outcome"}</button>`
+                        : '<span class="muted">Not due yet</span>') +
+                      (s.started_at
+                        ? `<div class="muted">Started ${fmtDateTime(s.started_at)}</div>`
+                        : "")
+                    : `${t.status === "assigned" ? `<button class="btn s" data-start="${t.id}">Start follow-up</button>` : ""}
+                       <button class="btn s" data-done="${t.id}">Mark resolved</button>`
+                }
+              </div>
+            </div>`;
+          })
+          .join("")
+      : '<div class="card muted">No pending tasks.</div>');
 
-  // Original-style proposal card on the LEFT, assigned tasks on the RIGHT.
-  $("#view-tasks").innerHTML = `
-    <h1>My assigned tasks</h1>
-    <div id="trackBar"></div>
-
-    <div class="collector-task-layout">
-
-      <section class="proposal-column">
-        <div class="card proposal-card">
-
-          <div class="proposal-intro">
-            <h3>🗓️ Propose a Pickup Schedule</h3>
-            <p class="muted">
-              Add a proposed waste collection schedule for official confirmation.
-            </p>
-          </div>
-
-          <div class="proposal-fields">
-
-            <label>
-              Collection Date
-              <input
-                type="date"
-                id="proposedCollectionDate"
-                min="${todayManila()}"
-                required
-              >
-            </label>
-
-            <label>
-              Collection Time
-              <input
-                type="time"
-                id="proposedCollectionTime"
-                required
-              >
-            </label>
-
-            <label>
-              Barangay Zone / Purok
-              <select id="proposedCollectionZone" required>
-                <option value="">Select Purok</option>
-                ${(proposalZones || [])
-                  .map(
-                    (z) =>
-                      `<option value="${z.id}">${esc(z.zone_name)}</option>`,
-                  )
-                  .join("")}
-              </select>
-            </label>
-
-            <label>
-              Waste Type
-              <select id="proposedWasteType" required>
-                <option value="General waste">General waste</option>
-                <option value="Biodegradable">Biodegradable</option>
-                <option value="Recyclables">Recyclables</option>
-                <option value="Hazardous">Hazardous</option>
-              </select>
-            </label>
-
-            <button class="btn" type="button" id="submitProposedSchedule">
-              Submit Schedule
-            </button>
-          </div>
-
-          <p class="muted proposal-reminder">
-            Your proposed schedule will be subject to official confirmation.
-          </p>
-
-        </div>
-      </section>
-
-      <section class="assigned-column">
-        <h2>My Assigned Tasks</h2>
-        ${taskCards}
-      </section>
-
-    </div>
-
-    <style>
-      .collector-task-layout {
-        display: grid;
-        grid-template-columns: minmax(280px, 0.9fr) minmax(320px, 1.1fr);
-        gap: 22px;
-        align-items: start;
-      }
-
-      .proposal-card {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr);
-        gap: 18px;
-        padding: 20px;
-        min-width: 0;
-      }
-
-      .proposal-intro h3 {
-        margin: 0 0 10px;
-      }
-
-      .proposal-intro p {
-        margin: 0;
-      }
-
-      .proposal-fields {
-        display: grid;
-        gap: 14px;
-      }
-
-      .proposal-fields label {
-        display: grid;
-        gap: 6px;
-        font-weight: 600;
-      }
-
-      .proposal-fields input,
-      .proposal-fields select {
-        width: 100%;
-        min-width: 0;
-        box-sizing: border-box;
-      }
-
-      .proposal-fields button {
-        width: 100%;
-      }
-
-      .proposal-reminder {
-        margin: 0;
-      }
-
-      .assigned-column h2 {
-        margin-top: 0;
-      }
-
-      @media (min-width: 1100px) {
-        .proposal-card {
-          grid-template-columns: minmax(0, 1fr);
-        }
-      }
-
-      @media (max-width: 760px) {
-        .collector-task-layout {
-          grid-template-columns: 1fr;
-        }
-      }
-    </style>
-  `;
-
-  $("#proposedCollectionDate").min = todayManila();
 
   activeRoute =
     tasks.find(
@@ -872,6 +856,7 @@ async function loadTasks() {
 
   renderTrackBar();
 
+  // Submit a proposed collection schedule for Official/Admin review.
   $("#submitProposedSchedule").onclick = async () => {
     const btn = $("#submitProposedSchedule");
 
@@ -884,15 +869,8 @@ async function loadTasks() {
       return toast("Please complete all schedule fields.", "err");
     }
 
-    const minimumDate = todayManila();
-
-    if (collectionDate < minimumDate) {
-      $("#proposedCollectionDate").min = minimumDate;
-
-      return toast(
-        "Past dates are not allowed. Please select today or a future date.",
-        "err",
-      );
+    if (collectionDate < today) {
+      return toast("Please select today or a future date.", "err");
     }
 
     btn.disabled = true;
@@ -914,7 +892,6 @@ async function loadTasks() {
       toast("Schedule proposal submitted for official review.");
 
       $("#proposedCollectionDate").value = "";
-      $("#proposedCollectionDate").min = todayManila();
       $("#proposedCollectionTime").value = "";
       $("#proposedCollectionZone").value = "";
       $("#proposedWasteType").selectedIndex = 0;
@@ -973,6 +950,7 @@ async function loadTasks() {
     });
 }
 
+// ---- START COLLECTION: marks the route as started, then SMS-notifies residents
 async function startDialog(t) {
   const s = t.collection_schedules;
   const zone = s.collection_zones?.zone_name;
@@ -1051,6 +1029,7 @@ const nowLocal = () =>
     .toISOString()
     .slice(0, 16);
 
+// ---- record the actual outcome of a scheduled collection
 function recordDialog(t) {
   openModal(`<h2>Record collection outcome</h2>
     <div>${label(t)}</div>
@@ -1145,6 +1124,7 @@ function recordDialog(t) {
   };
 }
 
+// ---- follow-up task for a resident's missed-pickup report
 function reportDone(t) {
   openModal(`<h2>Resolve follow-up</h2>
     <div>${label(t)}</div>
@@ -1236,5 +1216,4 @@ sb.channel("my-tasks")
     },
   )
   .subscribe();
-
   
