@@ -532,8 +532,61 @@ async function loadTasks() {
         b.collection_schedules?.collection_date ?? "0",
       ),
     );
+ 
   $("#view-tasks").innerHTML =
-    `<h1>My assigned tasks</h1><div id="trackBar"></div>` +
+    `<h1>My assigned tasks</h1>
+     <div id="trackBar"></div>
+
+     <div class="card task">
+       <h2>📅 Propose a Pickup Schedule</h2>
+       <p class="muted">
+         Add a proposed waste collection schedule for official confirmation.
+       </p>
+
+       <div class="stack">
+         <label>
+           Collection Date
+           <input
+             type="date"
+             id="proposedCollectionDate"
+             min="${today}"
+             required
+           >
+         </label>
+
+         <label>
+           Collection Time
+           <input
+             type="time"
+             id="proposedCollectionTime"
+             required
+           >
+         </label>
+
+         <label>
+           Barangay Zone / Purok
+           <input
+             type="text"
+             id="proposedCollectionZone"
+             placeholder="Enter Purok or Zone"
+             required
+           >
+         </label>
+
+         <button
+           class="btn"
+           type="button"
+           id="submitProposedSchedule"
+         >
+           Submit Schedule
+         </button>
+       </div>
+
+       <p class="muted">
+         Your proposed schedule will be subject to official confirmation.
+       </p>
+     </div>` +
+
     (tasks.length
       ? tasks
           .map((t) => {
