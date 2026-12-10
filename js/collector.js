@@ -559,8 +559,6 @@ async function fetchTasks() {
   return data || [];
 }
 
-const today = todayManila();
-
 let activeRoute = null;
 
 const DEMO = new URLSearchParams(location.search).has("demo");
@@ -709,16 +707,15 @@ async function loadTasks() {
         .join("")
     : '<div class="card muted">No pending tasks.</div>';
 
-  // Two-column layout:
-  // Left = Schedule proposal form
-  // Right = Assigned tasks
+  // Left column: proposal form.
+  // Right column: assigned tasks.
   $("#view-tasks").innerHTML = `
     <h1>My Tasks</h1>
     <div id="trackBar"></div>
 
     <div style="
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+      grid-template-columns: minmax(280px, 0.9fr) minmax(320px, 1.1fr);
       gap: 22px;
       align-items: start;
     ">
@@ -854,6 +851,14 @@ async function loadTasks() {
       </section>
 
     </div>
+
+    <style>
+      @media (max-width: 760px) {
+        #view-tasks > div[style*="grid-template-columns"] {
+          grid-template-columns: 1fr !important;
+        }
+      }
+    </style>
   `;
 
   // Keep the date restriction updated using the current Manila date.
@@ -1248,4 +1253,4 @@ sb.channel("my-tasks")
   )
   .subscribe();
 
-
+  
