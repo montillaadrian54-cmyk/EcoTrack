@@ -669,39 +669,75 @@ async function loadTasks() {
       ),
     );
 
+  
   $("#view-tasks").innerHTML =
     `<h1>My assigned tasks</h1>
      <div id="trackBar"></div>
 
-     <div class="card task">
-       <h2>📅 Propose a Pickup Schedule</h2>
-       <p class="muted">
-         Add a proposed waste collection schedule for official confirmation.
-       </p>
+     <!-- PROPOSE PICKUP SCHEDULE -->
+     <div class="card task" style="
+       padding: 22px;
+       margin-bottom: 22px;
+       border-top: 4px solid #16834a;
+     ">
+       <div style="
+         display: flex;
+         align-items: center;
+         gap: 12px;
+         margin-bottom: 8px;
+       ">
+         <div style="
+           background: #e4f5eb;
+           color: #16834a;
+           width: 45px;
+           height: 45px;
+           border-radius: 12px;
+           display: flex;
+           align-items: center;
+           justify-content: center;
+           font-size: 23px;
+         ">📅</div>
 
+         <div>
+           <h2 style="margin: 0;">Propose a Pickup Schedule</h2>
+           <small class="muted">New collection schedule request</small>
+         </div>
+       </div>
+
+       
        <div class="stack">
-         <label>
-           Collection Date
+
+         <label style="display: block;">
+           <span style="font-weight: 600;">📆 Collection Date</span>
            <input
              type="date"
              id="proposedCollectionDate"
              min="${today}"
              required
+             style="width: 100%; box-sizing: border-box; margin-top: 7px;"
            >
+           <small class="muted">
+             You can only select today or a future date.
+           </small>
          </label>
 
-         <label>
-           Collection Time
+         <label style="display: block;">
+           <span style="font-weight: 600;">🕒 Collection Time</span>
            <input
              type="time"
              id="proposedCollectionTime"
              required
+             style="width: 100%; box-sizing: border-box; margin-top: 7px;"
            >
          </label>
 
-         <label>
-           Barangay Zone / Purok
-           <select id="proposedCollectionZone" required>
+         <label style="display: block;">
+           <span style="font-weight: 600;">📍 Barangay Zone / Purok</span>
+           <select
+             id="proposedCollectionZone"
+             required
+             style="width: 100%; box-sizing: border-box; margin-top: 7px;"
+           >
              <option value="">Select Purok</option>
              ${(proposalZones || [])
                .map(
@@ -712,9 +748,13 @@ async function loadTasks() {
            </select>
          </label>
 
-         <label>
-           Waste Type
-           <select id="proposedWasteType" required>
+         <label style="display: block;">
+           <span style="font-weight: 600;">♻️ Waste Type</span>
+           <select
+             id="proposedWasteType"
+             required
+             style="width: 100%; box-sizing: border-box; margin-top: 7px;"
+           >
              <option value="General waste">General waste</option>
              <option value="Biodegradable">Biodegradable</option>
              <option value="Recyclables">Recyclables</option>
@@ -726,15 +766,38 @@ async function loadTasks() {
            class="btn"
            type="button"
            id="submitProposedSchedule"
+           style="
+             width: 100%;
+             background: #16834a;
+             margin-top: 8px;
+             padding: 12px;
+             font-weight: 600;
+           "
          >
-           Submit Schedule
+           📤 Submit Schedule
          </button>
        </div>
 
-       <p class="muted">
-         Your proposed schedule will be subject to official confirmation.
-       </p>
-     </div>` +
+       <div style="
+         background: #f0f7ff;
+         border: 1px solid #c9e1fa;
+         border-radius: 10px;
+         padding: 12px;
+         margin-top: 18px;
+       ">
+         <div style="font-weight: 600; color: #2563a6;">
+           ℹ️ Important Reminder
+         </div>
+         <small style="color: #475569;">
+           Your proposed pickup schedule must be reviewed and
+           confirmed by a barangay official before it becomes
+           an official collection schedule.
+         </small>
+       </div>
+     </div>
+
+     <!-- EXISTING ASSIGNED TASKS -->
+     <h2 style="margin-top: 24px;">My Assigned Tasks</h2>` +
 
     (tasks.length
       ? tasks
@@ -772,6 +835,7 @@ async function loadTasks() {
           })
           .join("")
       : '<div class="card muted">No pending tasks.</div>');
+
 
   activeRoute =
     tasks.find(
