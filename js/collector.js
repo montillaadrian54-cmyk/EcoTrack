@@ -533,59 +533,171 @@ async function loadTasks() {
       ),
     );
  
-  $("#view-tasks").innerHTML =
-    `<h1>My assigned tasks</h1>
-     <div id="trackBar"></div>
+  
+$("#view-tasks").innerHTML =
+  `<h1>My assigned tasks</h1>
+   <div id="trackBar"></div>
 
-     <div class="card task">
-       <h2>📅 Propose a Pickup Schedule</h2>
-       <p class="muted">
-         Add a proposed waste collection schedule for official confirmation.
-       </p>
+   <!-- PROPOSE PICKUP SCHEDULE -->
+   <div class="card task" style="
+     padding: 22px;
+     margin-bottom: 22px;
+     border-top: 4px solid #16834a;
+   ">
 
-       <div class="stack">
-         <label>
-           Collection Date
-           <input
-             type="date"
-             id="proposedCollectionDate"
-             min="${today}"
-             required
-           >
-         </label>
+     <div style="
+       display: flex;
+       align-items: center;
+       gap: 12px;
+       margin-bottom: 8px;
+     ">
+       <div style="
+         background: #e4f5eb;
+         color: #16834a;
+         width: 45px;
+         height: 45px;
+         border-radius: 12px;
+         display: flex;
+         align-items: center;
+         justify-content: center;
+         font-size: 23px;
+       "></div>
 
-         <label>
-           Collection Time
-           <input
-             type="time"
-             id="proposedCollectionTime"
-             required
-           >
-         </label>
-
-         <label>
-           Barangay Zone / Purok
-           <input
-             type="text"
-             id="proposedCollectionZone"
-             placeholder="Enter Purok or Zone"
-             required
-           >
-         </label>
-
-         <button
-           class="btn"
-           type="button"
-           id="submitProposedSchedule"
-         >
-           Submit Schedule
-         </button>
+       <div>
+         <h2 style="margin: 0;">Propose a Pickup Schedule</h2>
+         <small class="muted">New collection schedule request</small>
        </div>
+     </div>
 
-       <p class="muted">
-         Your proposed schedule will be subject to official confirmation.
-       </p>
-     </div>` +
+     <p class="muted" style="margin: 12px 0 20px;">
+       Fill in the details below to propose a waste collection
+       schedule. Your request will be reviewed by the barangay official.
+     </p>
+
+     <div class="stack">
+
+       <!-- COLLECTION DATE -->
+       <label style="display: block;">
+         <span style="font-weight: 600;">Collection Date</span>
+         <input
+           type="date"
+           id="proposedCollectionDate"
+           min="${today}"
+           required
+           style="
+             width: 100%;
+             box-sizing: border-box;
+             margin-top: 7px;
+           "
+           oninput="this.setCustomValidity(
+             this.value && this.value < this.min
+               ? 'Previous dates are not allowed.'
+               : ''
+           )"
+         >
+         <small class="muted">
+           You can only select today or a future date.
+         </small>
+       </label>
+
+       <!-- COLLECTION TIME -->
+       <label style="display: block;">
+         <span style="font-weight: 600;">Collection Time</span>
+         <input
+           type="time"
+           id="proposedCollectionTime"
+           required
+           style="
+             width: 100%;
+             box-sizing: border-box;
+             margin-top: 7px;
+           "
+         >
+       </label>
+
+       <!-- PUROK / ZONE -->
+       <label style="display: block;">
+         <span style="font-weight: 600;">Barangay Zone / Purok</span>
+         <input
+           type="text"
+           id="proposedCollectionZone"
+           placeholder="Enter Purok or Zone"
+           maxlength="100"
+           required
+           style="
+             width: 100%;
+             box-sizing: border-box;
+             margin-top: 7px;
+           "
+         >
+       </label>
+
+       <!-- SUBMIT BUTTON -->
+       <button
+         class="btn"
+         type="button"
+         id="submitProposedSchedule"
+         style="
+           width: 100%;
+           background: #16834a;
+           margin-top: 8px;
+           padding: 12px;
+           font-weight: 600;
+         "
+       >
+        Submit Schedule
+       </button>
+
+     </div>
+
+     <!-- CONFIRMATION NOTICE -->
+     <div style="
+       background: #f0f7ff;
+       border: 1px solid #c9e1fa;
+       border-radius: 10px;
+       padding: 12px;
+       margin-top: 18px;
+     ">
+       <div style="font-weight: 600; color: #2563a6;">
+         Important Reminder
+       </div>
+       <small style="color: #475569;">
+         Your proposed pickup schedule must be reviewed and
+         confirmed by a barangay official before it becomes
+         an official collection schedule.
+       </small>
+     </div>
+
+   </div>
+
+   <!-- EXISTING ASSIGNED TASKS -->
+   <h2 style="margin-top: 24px;">My Assigned Tasks</h2>` +
+
+  (tasks.length
+    ? tasks
+        .map((t) => {
+          const s = t.collection_schedules,
+            r = t.missed_pickup_reports;
+          const due = s && s.collection_date <= today;
+          return `<div class="card task"><div>${label(t)}
+      ${r?.latitude ? `<div><a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${r.latitude}&mlon=${r.longitude}#map=18/${r.latitude}/${r.longitude}">Open location in map</a></div>` : ""}</div>
+      <div class="actions">${
+        s
+          ? (s.collection_date === today &&
+            ["scheduled", "delayed"].includes(s.status)
+              ? `<button class="btn s go" data-start-route="${s.id}">▶ Start collection</button>`
+              : "") +
+            (due
+              ? `<button class="btn s" data-rec="${s.id}">${s.status === "scheduled" ? "Record outcome" : "Finish / update outcome"}</button>`
+              : '<span class="muted">Not due yet</span>') +
+            (s.started_at
+              ? `<div class="muted">Started ${fmtDateTime(s.started_at)}</div>`
+              : "")
+          : `${t.status === "assigned" ? `<button class="btn s" data-start="${t.id}">Start follow-up</button>` : ""}<button class="btn s" data-done="${t.id}">Mark resolved</button>`
+      }</div></div>`;
+        })
+        .join("")
+    : '<div class="card muted">No pending tasks.</div>');
 
     (tasks.length
       ? tasks
