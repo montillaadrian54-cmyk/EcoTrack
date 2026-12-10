@@ -569,9 +569,7 @@ $("#view-tasks").innerHTML =
        </div>
      </div>
 
-     <p class="muted" style="margin: 12px 0 20px;">
-       Fill in the details below to propose a waste collection
-       schedule. Your request will be reviewed by the barangay official.
+     <p class="muted" style="margin: 12px 0 20px;"> 
      </p>
 
      <div class="stack">
