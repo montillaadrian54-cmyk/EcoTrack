@@ -378,14 +378,21 @@ async function loadDashboard() {
 
 // ================= MISSED PICKUP REPORTS =================
 
+const repFilter = {
+  status: "",
+  zone: "",
+  date: "",
+};
 
-const repFilter = { status: "", zone: "", date: "" };
-
-// Validate calendar date without timezone errors
+// Validate date in YYYY-MM-DD format
+// Uses UTC to avoid Philippines timezone errors
 function isValidReportDate(value) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
 
   const [year, month, day] = value.split("-").map(Number);
+
   const date = new Date(Date.UTC(year, month - 1, day));
 
   return (
@@ -395,7 +402,11 @@ function isValidReportDate(value) {
   );
 }
 
+
+// ==========================================
 // LOAD MISSED PICKUP REPORTS
+// ==========================================
+
 async function loadReports() {
   const [reports, zones, app] = await Promise.all([
     allReports(),
@@ -405,7 +416,7 @@ async function loadReports() {
 
   const escH = +app.escalation_hours || 24;
 
-  // Apply date, status, and purok filters
+  // Filter reports by date, status, and purok
   const rows = reports.filter((r) => {
     const reportDate = dayOf(r.created_at);
 
@@ -416,22 +427,29 @@ async function loadReports() {
     );
   });
 
-  // Calculate report response time
+  // Calculate time open or time to resolve
   const timeCell = (r) =>
     r.resolved_at
-      ? "Resolved in " + fmtHours(hoursBetween(r.created_at, r.resolved_at))
+      ? "Resolved in " +
+        fmtHours(hoursBetween(r.created_at, r.resolved_at))
       : r.status === "rejected"
         ? "—"
         : fmtHours(hoursBetween(r.created_at, new Date())) +
-          (r.verified_at && hoursBetween(r.verified_at, new Date()) > escH
+          (r.verified_at &&
+          hoursBetween(r.verified_at, new Date()) > escH
             ? ' <span class="pill overdue">overdue</span>'
             : "");
 
-  // Display report interface
+
+  // ==========================================
+  // DISPLAY MISSED PICKUP REPORTS
+  // ==========================================
+
   $("#view-reports").innerHTML = `
     <h1>Missed-pickup reports</h1>
 
     <div class="card">
+
       <div class="filters">
 
         <!-- CALENDAR DATE PICKER -->
@@ -446,12 +464,17 @@ async function loadReports() {
         <!-- STATUS FILTER -->
         <select id="fs">
           <option value="">All statuses</option>
+
           ${Object.entries(STATUS)
             .map(
-              ([k, v]) =>
-                `<option value="${k}" ${
-                  repFilter.status === k ? "selected" : ""
-                }>${esc(v)}</option>`
+              ([k, v]) => `
+                <option
+                  value="${k}"
+                  ${repFilter.status === k ? "selected" : ""}
+                >
+                  ${esc(v)}
+                </option>
+              `
             )
             .join("")}
         </select>
@@ -459,12 +482,17 @@ async function loadReports() {
         <!-- PUROK FILTER -->
         <select id="fz">
           <option value="">All puroks</option>
+
           ${zones
             .map(
-              (z) =>
-                `<option value="${z.id}" ${
-                  repFilter.zone === z.id ? "selected" : ""
-                }>${esc(z.zone_name)}</option>`
+              (z) => `
+                <option
+                  value="${z.id}"
+                  ${repFilter.zone === z.id ? "selected" : ""}
+                >
+                  ${esc(z.zone_name)}
+                </option>
+              `
             )
             .join("")}
         </select>
@@ -472,12 +500,15 @@ async function loadReports() {
       </div>
 
       <p class="muted">
-        Select a date using the calendar. Reports will update automatically.
+        Select a date using the calendar.
+        Reports will update automatically.
       </p>
 
       <!-- REPORT TABLE -->
       <div class="sc">
+
         <table>
+
           <tr>
             <th>No.</th>
             <th>Title</th>
@@ -490,28 +521,49 @@ async function loadReports() {
           </tr>
 
           ${
-            rows.length
+            rows.length > 0
               ? rows
                   .map(
                     (r) => `
-                  <tr>
-                    <td>${esc(r.report_no)}</td>
-                    <td>${esc(r.title)}</td>
-                    <td>${esc(r.collection_zones?.zone_name)}</td>
-                    <td>${esc(r.profiles?.full_name)}</td>
-                    <td>${fmtDateTime(r.created_at)}</td>
-                    <td>${badge(r.status)}</td>
-                    <td>${timeCell(r)}</td>
-                    <td>
-                      <button class="btn s" data-r="${r.id}">
-                        Open
-                      </button>
-                    </td>
-                  </tr>
-                `
+                      <tr>
+                        <td>${esc(r.report_no)}</td>
+
+                        <td>${esc(r.title)}</td>
+
+                        <td>
+                          ${esc(r.collection_zones?.zone_name)}
+                        </td>
+
+                        <td>
+                          ${esc(r.profiles?.full_name)}
+                        </td>
+
+                        <td>
+                          ${fmtDateTime(r.created_at)}
+                        </td>
+
+                        <td>
+                          ${badge(r.status)}
+                        </td>
+
+                        <td>
+                          ${timeCell(r)}
+                        </td>
+
+                        <td>
+                          <button
+                            class="btn s"
+                            data-r="${r.id}"
+                          >
+                            Open
+                          </button>
+                        </td>
+                      </tr>
+                    `
                   )
                   .join("")
-              : `<tr>
+              : `
+                <tr>
                   <td colspan="8" class="muted">
                     No missed pickup reports found${
                       repFilter.date
@@ -519,40 +571,47 @@ async function loadReports() {
                         : " with the selected filters"
                     }.
                   </td>
-                </tr>`
+                </tr>
+              `
           }
+
         </table>
+
       </div>
     </div>
   `;
 
+
+  // ==========================================
   // AUTOMATIC CALENDAR DATE FILTER
-  $("#reportDate").onchange = (e) => {
+  // ==========================================
+
+  const dateInput = $("#reportDate");
+
+  dateInput.addEventListener("change", (e) => {
     const input = e.target;
     const value = input.value;
 
-    // Invalid date entered manually
+    // Do not interrupt the user while editing
+    // the month, day, or year segments.
     if (input.validity.badInput) {
-      toast(
-        "Wrong date! Please select a valid date from the calendar.",
-        "err"
-      );
-
-      input.value = repFilter.date;
       return;
     }
 
-    // Clear date and show all reports
+    // Clear date and display all reports
     if (!value) {
-      repFilter.date = "";
-      loadReports();
+      if (repFilter.date !== "") {
+        repFilter.date = "";
+        loadReports();
+      }
+
       return;
     }
 
-    // Validate selected date
+    // Check whether selected date is valid
     if (!isValidReportDate(value)) {
       toast(
-        "Wrong date! Please select a valid calendar date.",
+        "Invalid date! Please select a valid calendar date.",
         "err"
       );
 
@@ -560,33 +619,59 @@ async function loadReports() {
       return;
     }
 
-    // Save selected date and automatically reload reports
-    repFilter.date = value;
-    loadReports();
-  };
+    // Do not reload if the date has not changed
+    if (value === repFilter.date) {
+      return;
+    }
 
+    // Save selected date
+    repFilter.date = value;
+
+    // Automatically reload matching reports
+    loadReports();
+  });
+
+
+  // ==========================================
   // STATUS FILTER
+  // ==========================================
+
   $("#fs").onchange = (e) => {
     repFilter.status = e.target.value;
     loadReports();
   };
 
+
+  // ==========================================
   // PUROK FILTER
+  // ==========================================
+
   $("#fz").onchange = (e) => {
     repFilter.zone = e.target.value;
     loadReports();
   };
 
+
+  // ==========================================
   // OPEN REPORT DETAILS
+  // ==========================================
+
   $$("#view-reports [data-r]").forEach(
     (b) =>
       (b.onclick = () =>
-        reportDialog(reports.find((r) => r.id === b.dataset.r))),
+        reportDialog(
+          reports.find((r) => r.id === b.dataset.r)
+        )
+      )
   );
 }
 
 
+
+// ==========================================
 // REPORT DETAILS AND ACTIONS
+// ==========================================
+
 async function reportDialog(r) {
   const [hist, url, collectors] = await Promise.all([
     q(
@@ -594,11 +679,14 @@ async function reportDialog(r) {
         .from("report_updates")
         .select("*, profiles(full_name)")
         .eq("report_id", r.id)
-        .order("created_at"),
+        .order("created_at")
     ),
+
     photoUrl(r.photo_path),
+
     collectorsList(),
   ]);
+
 
   // Allowed status transitions
   const can =
@@ -609,70 +697,99 @@ async function reportDialog(r) {
       in_progress: ["resolved"],
     }[r.status] || [];
 
+
   // Action button labels
   const act = {
     verified: "Verify",
     rejected: "Reject",
+
     assigned:
       r.status === "assigned"
         ? "Reassign collector"
         : "Assign collector",
+
     in_progress: "Mark in progress",
     resolved: "Mark resolved",
   };
 
-  // Display report details
+
+  // ==========================================
+  // DISPLAY REPORT DETAILS
+  // ==========================================
+
   openModal(`
-    <h2>${esc(r.report_no)} — ${esc(r.title)}</h2>
+    <h2>
+      ${esc(r.report_no)} — ${esc(r.title)}
+    </h2>
 
     <p>
-      ${badge(r.status)} ·
-      ${esc(r.collection_zones?.zone_name)} ·
-      by ${esc(r.profiles?.full_name)}
+      ${badge(r.status)}
+      · ${esc(r.collection_zones?.zone_name)}
+      · by ${esc(r.profiles?.full_name)}
       (${esc(r.profiles?.phone_number || "no phone")})
     </p>
 
-    <p>${esc(r.description)}</p>
+    <p>
+      ${esc(r.description)}
+    </p>
 
     ${
       r.rejection_reason
-        ? `<p class="flash err">
-             Rejected: ${esc(r.rejection_reason)}
-           </p>`
+        ? `
+          <p class="flash err">
+            Rejected: ${esc(r.rejection_reason)}
+          </p>
+        `
         : ""
     }
 
     <p class="muted">
       Submitted ${fmtDateTime(r.created_at)}
+
       ${
         r.verified_at
           ? ` · Verified ${fmtDateTime(r.verified_at)}`
           : ""
       }
+
       ${
         r.resolved_at
-          ? ` · Resolved ${fmtDateTime(r.resolved_at)}
-             (${fmtHours(
-               hoursBetween(
-                 r.verified_at || r.created_at,
-                 r.resolved_at
-               )
-             )} after ${
-               r.verified_at ? "verification" : "submission"
-             })`
+          ? `
+            · Resolved ${fmtDateTime(r.resolved_at)}
+            (
+              ${fmtHours(
+                hoursBetween(
+                  r.verified_at || r.created_at,
+                  r.resolved_at
+                )
+              )}
+              after ${
+                r.verified_at
+                  ? "verification"
+                  : "submission"
+              }
+            )
+          `
           : ""
       }
     </p>
 
     ${
       url
-        ? `<img class="evidence" src="${url}" alt="Evidence photo">`
+        ? `
+          <img
+            class="evidence"
+            src="${url}"
+            alt="Evidence photo"
+          >
+        `
         : ""
     }
 
     ${
       r.latitude
-        ? `<p>
+        ? `
+          <p>
             <a
               target="_blank"
               rel="noopener"
@@ -680,14 +797,20 @@ async function reportDialog(r) {
             >
               View location
             </a>
-          </p>`
-        : '<p class="muted">No map pin provided.</p>'
+          </p>
+        `
+        : `
+          <p class="muted">
+            No map pin provided.
+          </p>
+        `
     }
 
     ${
       can.length
         ? `
           <form id="af" class="stack card">
+
             <h3>Take action</h3>
 
             ${
@@ -695,14 +818,19 @@ async function reportDialog(r) {
                 ? `
                   <label>
                     Collector
+
                     <select name="collector">
-                      <option value="">Select collector…</option>
+                      <option value="">
+                        Select collector…
+                      </option>
+
                       ${collectors
                         .map(
-                          (c) =>
-                            `<option value="${c.id}">
+                          (c) => `
+                            <option value="${c.id}">
                               ${esc(c.full_name)}
-                            </option>`
+                            </option>
+                          `
                         )
                         .join("")}
                     </select>
@@ -713,15 +841,22 @@ async function reportDialog(r) {
 
             <label>
               Notes / reason (required for rejection)
-              <input name="notes" maxlength="300">
+
+              <input
+                name="notes"
+                maxlength="300"
+              >
             </label>
 
             <div class="actions">
+
               ${can
                 .map(
                   (s) => `
                     <button
-                      class="btn s ${s === "rejected" ? "danger" : ""}"
+                      class="btn s ${
+                        s === "rejected" ? "danger" : ""
+                      }"
                       data-s="${s}"
                       type="button"
                     >
@@ -730,7 +865,9 @@ async function reportDialog(r) {
                   `
                 )
                 .join("")}
+
             </div>
+
           </form>
         `
         : ""
@@ -739,73 +876,122 @@ async function reportDialog(r) {
     <h3>History</h3>
 
     <ul class="timeline">
+
       ${hist
         .map(
           (h) => `
             <li>
-              <b>${esc(STATUS[h.new_status])}</b>
+
+              <b>
+                ${esc(STATUS[h.new_status])}
+              </b>
+
               · ${fmtDateTime(h.created_at)}
               · ${esc(h.profiles?.full_name)}
+
               ${
                 h.notes
-                  ? `<div class="muted">${esc(h.notes)}</div>`
+                  ? `
+                    <div class="muted">
+                      ${esc(h.notes)}
+                    </div>
+                  `
                   : ""
               }
+
             </li>
           `
         )
         .join("")}
+
     </ul>
   `);
 
+
+  // ==========================================
   // REPORT ACTION BUTTONS
+  // ==========================================
+
   $$("#af [data-s]").forEach(
     (b) =>
       (b.onclick = async () => {
         const f = $("#af");
+
         const status = b.dataset.s;
+
         const notes = f.notes.value.trim();
+
         const collector = f.collector?.value || null;
 
+
         // Require rejection reason
-        if (status === "rejected" && !notes)
+        if (status === "rejected" && !notes) {
           return toast(
             "Please enter a reason for rejection.",
             "err"
           );
+        }
 
-        // Require collector assignment
-        if (status === "assigned" && !collector)
-          return toast("Select a collector first.", "err");
+
+        // Require collector selection
+        if (status === "assigned" && !collector) {
+          return toast(
+            "Select a collector first.",
+            "err"
+          );
+        }
+
 
         // Update report status in Supabase
-        const { error } = await sb.rpc("update_report_status", {
-          p_report: r.id,
-          p_status: status,
-          p_notes: notes || null,
-          p_collector: collector,
-        });
+        const { error } = await sb.rpc(
+          "update_report_status",
+          {
+            p_report: r.id,
+            p_status: status,
+            p_notes: notes || null,
+            p_collector: collector,
+          }
+        );
 
-        if (error) return toast(error.message, "err");
 
-        toast(`Report ${r.report_no}: ${STATUS[status]}`);
+        if (error) {
+          return toast(error.message, "err");
+        }
+
+
+        toast(
+          `Report ${r.report_no}: ${STATUS[status]}`
+        );
 
         closeModal();
 
+
         // Send notifications
-        if (status === "verified")
-          notify("report_verified", { report_id: r.id });
+        if (status === "verified") {
+          notify("report_verified", {
+            report_id: r.id,
+          });
+        }
 
-        if (status === "assigned")
-          notify("collector_assigned", { report_id: r.id });
+        if (status === "assigned") {
+          notify("collector_assigned", {
+            report_id: r.id,
+          });
+        }
 
-        if (status === "resolved")
-          notify("report_resolved", { report_id: r.id });
+        if (status === "resolved") {
+          notify("report_resolved", {
+            report_id: r.id,
+          });
+        }
 
+
+        // Refresh official dashboard
         go();
-      }),
+      })
   );
 }
+
 
 // ================= COMPLIANCE REPORTS =================
 let cmp = {
