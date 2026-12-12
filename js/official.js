@@ -377,7 +377,6 @@ async function loadDashboard() {
 }
 
 // ================= MISSED PICKUP REPORTS =================
-
 const repFilter = {
   status: "",
   zone: "",
@@ -402,6 +401,16 @@ function isValidReportDate(value) {
   );
 }
 
+// Validate complete calendar date with a 4-digit year
+function isCompleteReportDate(value) {
+  if (!isValidReportDate(value)) {
+    return false;
+  }
+
+  const year = Number(value.slice(0, 4));
+  return year >= 1900 && year <= 2100;
+}
+
 
 // ==========================================
 // LOAD MISSED PICKUP REPORTS
@@ -416,17 +425,6 @@ async function loadReports() {
 
   const escH = +app.escalation_hours || 24;
 
-  // Filter reports by date, status, and purok
-  const rows = reports.filter((r) => {
-    const reportDate = dayOf(r.created_at);
-
-    return (
-      (!repFilter.status || r.status === repFilter.status) &&
-      (!repFilter.zone || r.zone_id === repFilter.zone) &&
-      (!repFilter.date || reportDate === repFilter.date)
-    );
-  });
-
   // Calculate time open or time to resolve
   const timeCell = (r) =>
     r.resolved_at
@@ -439,6 +437,93 @@ async function loadReports() {
           hoursBetween(r.verified_at, new Date()) > escH
             ? ' <span class="pill overdue">overdue</span>'
             : "");
+
+  const getFilteredReports = () =>
+    reports.filter((r) => {
+      const reportDate = dayOf(r.created_at);
+
+      return (
+        (!repFilter.status || r.status === repFilter.status) &&
+        (!repFilter.zone || r.zone_id === repFilter.zone) &&
+        (!repFilter.date || reportDate === repFilter.date)
+      );
+    });
+
+  const renderRows = (rows) =>
+    rows.length > 0
+      ? rows
+          .map(
+            (r) => `
+              <tr>
+                <td>${esc(r.report_no)}</td>
+
+                <td>${esc(r.title)}</td>
+
+                <td>
+                  ${esc(r.collection_zones?.zone_name)}
+                </td>
+
+                <td>
+                  ${esc(r.profiles?.full_name)}
+                </td>
+
+                <td>
+                  ${fmtDateTime(r.created_at)}
+                </td>
+
+                <td>
+                  ${badge(r.status)}
+                </td>
+
+                <td>
+                  ${timeCell(r)}
+                </td>
+
+                <td>
+                  <button
+                    class="btn s"
+                    data-r="${r.id}"
+                  >
+                    Open
+                  </button>
+                </td>
+              </tr>
+            `
+          )
+          .join("")
+      : `
+        <tr>
+          <td colspan="8" class="muted">
+            No missed pickup reports found${
+              repFilter.date
+                ? " for " + esc(repFilter.date)
+                : " with the selected filters"
+            }.
+          </td>
+        </tr>
+      `;
+
+  const bindOpenButtons = () => {
+    $$("#view-reports [data-r]").forEach(
+      (b) =>
+        (b.onclick = () =>
+          reportDialog(
+            reports.find((r) => r.id === b.dataset.r)
+          )
+        )
+    );
+  };
+
+  const refreshTableBody = (rows) => {
+    const table = $("#view-reports table");
+    if (!table) return;
+
+    const headerRow = table.querySelector("tr")?.outerHTML || "";
+    table.innerHTML = headerRow + renderRows(rows);
+    bindOpenButtons();
+  };
+
+  const rows = getFilteredReports();
 
 
   // ==========================================
@@ -520,60 +605,7 @@ async function loadReports() {
             <th></th>
           </tr>
 
-          ${
-            rows.length > 0
-              ? rows
-                  .map(
-                    (r) => `
-                      <tr>
-                        <td>${esc(r.report_no)}</td>
-
-                        <td>${esc(r.title)}</td>
-
-                        <td>
-                          ${esc(r.collection_zones?.zone_name)}
-                        </td>
-
-                        <td>
-                          ${esc(r.profiles?.full_name)}
-                        </td>
-
-                        <td>
-                          ${fmtDateTime(r.created_at)}
-                        </td>
-
-                        <td>
-                          ${badge(r.status)}
-                        </td>
-
-                        <td>
-                          ${timeCell(r)}
-                        </td>
-
-                        <td>
-                          <button
-                            class="btn s"
-                            data-r="${r.id}"
-                          >
-                            Open
-                          </button>
-                        </td>
-                      </tr>
-                    `
-                  )
-                  .join("")
-              : `
-                <tr>
-                  <td colspan="8" class="muted">
-                    No missed pickup reports found${
-                      repFilter.date
-                        ? " for " + esc(repFilter.date)
-                        : " with the selected filters"
-                    }.
-                  </td>
-                </tr>
-              `
-          }
+          ${renderRows(rows)}
 
         </table>
 
@@ -588,9 +620,54 @@ async function loadReports() {
 
   const dateInput = $("#reportDate");
 
+  function handleDateValue(rawValue, { showErrorIfInvalid = false } = {}) {
+    // Clear date and display all reports
+    if (!rawValue) {
+      if (repFilter.date !== "") {
+        repFilter.date = "";
+        refreshTableBody(getFilteredReports());
+      }
+      return;
+    }
+
+    // Do not interrupt while the user is still typing a 4-digit year
+    const yearPart = rawValue.split("-")[0] || "";
+    if (yearPart.length < 4) {
+      return;
+    }
+
+    // Check whether selected date is valid
+    if (!isCompleteReportDate(rawValue)) {
+      if (showErrorIfInvalid) {
+        toast(
+          "Invalid date! Please select a valid calendar date.",
+          "err"
+        );
+        dateInput.value = repFilter.date;
+      }
+      return;
+    }
+
+    // Do not update if the date has not changed
+    if (rawValue === repFilter.date) {
+      return;
+    }
+
+    repFilter.date = rawValue;
+    refreshTableBody(getFilteredReports());
+  }
+
+  dateInput.addEventListener("input", (e) => {
+    const input = e.target;
+    if (input.validity.badInput) {
+      return;
+    }
+
+    handleDateValue(input.value, { showErrorIfInvalid: false });
+  });
+
   dateInput.addEventListener("change", (e) => {
     const input = e.target;
-    const value = input.value;
 
     // Do not interrupt the user while editing
     // the month, day, or year segments.
@@ -598,37 +675,7 @@ async function loadReports() {
       return;
     }
 
-    // Clear date and display all reports
-    if (!value) {
-      if (repFilter.date !== "") {
-        repFilter.date = "";
-        loadReports();
-      }
-
-      return;
-    }
-
-    // Check whether selected date is valid
-    if (!isValidReportDate(value)) {
-      toast(
-        "Invalid date! Please select a valid calendar date.",
-        "err"
-      );
-
-      input.value = repFilter.date;
-      return;
-    }
-
-    // Do not reload if the date has not changed
-    if (value === repFilter.date) {
-      return;
-    }
-
-    // Save selected date
-    repFilter.date = value;
-
-    // Automatically reload matching reports
-    loadReports();
+    handleDateValue(input.value, { showErrorIfInvalid: true });
   });
 
 
@@ -638,7 +685,7 @@ async function loadReports() {
 
   $("#fs").onchange = (e) => {
     repFilter.status = e.target.value;
-    loadReports();
+    refreshTableBody(getFilteredReports());
   };
 
 
@@ -648,7 +695,7 @@ async function loadReports() {
 
   $("#fz").onchange = (e) => {
     repFilter.zone = e.target.value;
-    loadReports();
+    refreshTableBody(getFilteredReports());
   };
 
 
@@ -656,14 +703,7 @@ async function loadReports() {
   // OPEN REPORT DETAILS
   // ==========================================
 
-  $$("#view-reports [data-r]").forEach(
-    (b) =>
-      (b.onclick = () =>
-        reportDialog(
-          reports.find((r) => r.id === b.dataset.r)
-        )
-      )
-  );
+  bindOpenButtons();
 }
 
 
@@ -991,7 +1031,6 @@ async function reportDialog(r) {
       })
   );
 }
-
 
 // ================= COMPLIANCE REPORTS =================
 let cmp = {
