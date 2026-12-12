@@ -380,16 +380,21 @@ async function loadDashboard() {
 
 const repFilter = { status: "", zone: "", date: "" };
 
+// Validate calendar date without timezone errors
 function isValidReportDate(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
 
-  const date = new Date(value + "T00:00:00");
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+
   return (
-    !Number.isNaN(date.getTime()) &&
-    date.toISOString().slice(0, 10) === value
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
   );
 }
 
+// LOAD MISSED PICKUP REPORTS
 async function loadReports() {
   const [reports, zones, app] = await Promise.all([
     allReports(),
@@ -399,6 +404,7 @@ async function loadReports() {
 
   const escH = +app.escalation_hours || 24;
 
+  // Apply date, status, and purok filters
   const rows = reports.filter((r) => {
     const reportDate = dayOf(r.created_at);
 
@@ -409,55 +415,66 @@ async function loadReports() {
     );
   });
 
+  // Calculate report response time
   const timeCell = (r) =>
     r.resolved_at
       ? "Resolved in " + fmtHours(hoursBetween(r.created_at, r.resolved_at))
-      : ["rejected"].includes(r.status)
+      : r.status === "rejected"
         ? "—"
         : fmtHours(hoursBetween(r.created_at, new Date())) +
           (r.verified_at && hoursBetween(r.verified_at, new Date()) > escH
             ? ' <span class="pill overdue">overdue</span>'
             : "");
 
+  // Display report interface
   $("#view-reports").innerHTML = `
     <h1>Missed-pickup reports</h1>
 
     <div class="card">
       <div class="filters">
 
+        <!-- CALENDAR DATE PICKER -->
         <input
-          type="text"
+          type="date"
           id="reportDate"
-          placeholder="YYYY-MM-DD"
           value="${esc(repFilter.date)}"
-          style="width:160px"
-          autocomplete="off"
+          style="width:180px"
+          title="Select report date"
         >
 
+        <!-- STATUS FILTER -->
         <select id="fs">
           <option value="">All statuses</option>
           ${Object.entries(STATUS)
             .map(
               ([k, v]) =>
-                `<option value="${k}" ${repFilter.status === k ? "selected" : ""}>${v}</option>`
+                `<option value="${k}" ${
+                  repFilter.status === k ? "selected" : ""
+                }>${esc(v)}</option>`
             )
             .join("")}
         </select>
 
+        <!-- PUROK FILTER -->
         <select id="fz">
           <option value="">All puroks</option>
           ${zones
             .map(
               (z) =>
-                `<option value="${z.id}" ${repFilter.zone === z.id ? "selected" : ""}>${esc(z.zone_name)}</option>`
+                `<option value="${z.id}" ${
+                  repFilter.zone === z.id ? "selected" : ""
+                }>${esc(z.zone_name)}</option>`
             )
             .join("")}
         </select>
 
       </div>
 
-      <p class="muted">Enter a date in YYYY-MM-DD format. Results update automatically.</p>
+      <p class="muted">
+        Select a date using the calendar. Reports will update automatically.
+      </p>
 
+      <!-- REPORT TABLE -->
       <div class="sc">
         <table>
           <tr>
@@ -472,56 +489,94 @@ async function loadReports() {
           </tr>
 
           ${
-            rows.map((r) => `
-              <tr>
-                <td>${esc(r.report_no)}</td>
-                <td>${esc(r.title)}</td>
-                <td>${esc(r.collection_zones?.zone_name)}</td>
-                <td>${esc(r.profiles?.full_name)}</td>
-                <td>${fmtDateTime(r.created_at)}</td>
-                <td>${badge(r.status)}</td>
-                <td>${timeCell(r)}</td>
-                <td>
-                  <button class="btn s" data-r="${r.id}">Open</button>
-                </td>
-              </tr>
-            `).join("") ||
-            '<tr><td colspan="8" class="muted">No missed pickup reports found for this date.</td></tr>'
+            rows.length
+              ? rows
+                  .map(
+                    (r) => `
+                  <tr>
+                    <td>${esc(r.report_no)}</td>
+                    <td>${esc(r.title)}</td>
+                    <td>${esc(r.collection_zones?.zone_name)}</td>
+                    <td>${esc(r.profiles?.full_name)}</td>
+                    <td>${fmtDateTime(r.created_at)}</td>
+                    <td>${badge(r.status)}</td>
+                    <td>${timeCell(r)}</td>
+                    <td>
+                      <button class="btn s" data-r="${r.id}">
+                        Open
+                      </button>
+                    </td>
+                  </tr>
+                `
+                  )
+                  .join("")
+              : `<tr>
+                  <td colspan="8" class="muted">
+                    No missed pickup reports found${
+                      repFilter.date
+                        ? " for " + esc(repFilter.date)
+                        : " with the selected filters"
+                    }.
+                  </td>
+                </tr>`
           }
         </table>
       </div>
     </div>
   `;
 
+  // AUTOMATIC CALENDAR DATE FILTER
   $("#reportDate").onchange = (e) => {
-    const value = e.target.value.trim();
+    const input = e.target;
+    const value = input.value;
 
+    // Invalid date entered manually
+    if (input.validity.badInput) {
+      toast(
+        "Wrong date! Please select a valid date from the calendar.",
+        "err"
+      );
+
+      input.value = repFilter.date;
+      return;
+    }
+
+    // Clear date and show all reports
     if (!value) {
       repFilter.date = "";
       loadReports();
       return;
     }
 
+    // Validate selected date
     if (!isValidReportDate(value)) {
-      toast("Invalid date. Please enter a valid date in YYYY-MM-DD format.", "err");
-      e.target.value = repFilter.date;
+      toast(
+        "Wrong date! Please select a valid calendar date.",
+        "err"
+      );
+
+      input.value = repFilter.date;
       return;
     }
 
+    // Save selected date and automatically reload reports
     repFilter.date = value;
     loadReports();
   };
 
+  // STATUS FILTER
   $("#fs").onchange = (e) => {
     repFilter.status = e.target.value;
     loadReports();
   };
 
+  // PUROK FILTER
   $("#fz").onchange = (e) => {
     repFilter.zone = e.target.value;
     loadReports();
   };
 
+  // OPEN REPORT DETAILS
   $$("#view-reports [data-r]").forEach(
     (b) =>
       (b.onclick = () =>
@@ -529,6 +584,8 @@ async function loadReports() {
   );
 }
 
+
+// REPORT DETAILS AND ACTIONS
 async function reportDialog(r) {
   const [hist, url, collectors] = await Promise.all([
     q(
@@ -542,6 +599,7 @@ async function reportDialog(r) {
     collectorsList(),
   ]);
 
+  // Allowed status transitions
   const can =
     {
       pending_verification: ["verified", "rejected"],
@@ -550,30 +608,156 @@ async function reportDialog(r) {
       in_progress: ["resolved"],
     }[r.status] || [];
 
+  // Action button labels
   const act = {
     verified: "Verify",
     rejected: "Reject",
     assigned:
-      r.status === "assigned" ? "Reassign collector" : "Assign collector",
+      r.status === "assigned"
+        ? "Reassign collector"
+        : "Assign collector",
     in_progress: "Mark in progress",
     resolved: "Mark resolved",
   };
 
-  openModal(`<h2>${esc(r.report_no)} — ${esc(r.title)}</h2><p>${badge(r.status)} · ${esc(r.collection_zones?.zone_name)} · by ${esc(r.profiles?.full_name)} (${esc(r.profiles?.phone_number || "no phone")})</p>
-   <p>${esc(r.description)}</p>${r.rejection_reason ? `<p class="flash err">Rejected: ${esc(r.rejection_reason)}</p>` : ""}
-   <p class="muted">Submitted ${fmtDateTime(r.created_at)}${r.verified_at ? ` · Verified ${fmtDateTime(r.verified_at)}` : ""}${r.resolved_at ? ` · Resolved ${fmtDateTime(r.resolved_at)} (${fmtHours(hoursBetween(r.verified_at || r.created_at, r.resolved_at))} after ${r.verified_at ? "verification" : "submission"})` : ""}</p>
-   ${url ? `<img class="evidence" src="${url}" alt="Evidence photo">` : ""}
-   ${r.latitude ? `<p><a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${r.latitude}&mlon=${r.longitude}#map=18/${r.latitude}/${r.longitude}">View location</a></p>` : '<p class="muted">No map pin provided.</p>'}
-   ${
-     can.length
-       ? `<form id="af" class="stack card"><h3>Take action</h3>
-     ${can.includes("assigned") ? `<label>Collector<select name="collector"><option value="">Select collector…</option>${collectors.map((c) => `<option value="${c.id}">${esc(c.full_name)}</option>`).join("")}</select></label>` : ""}
-     <label>Notes / reason (required for rejection)<input name="notes" maxlength="300"></label>
-     <div class="actions">${can.map((s) => `<button class="btn s ${s === "rejected" ? "danger" : ""}" data-s="${s}" type="button">${act[s]}</button>`).join("")}</div></form>`
-       : ""
-   }
-   <h3>History</h3><ul class="timeline">${hist.map((h) => `<li><b>${esc(STATUS[h.new_status])}</b> · ${fmtDateTime(h.created_at)} · ${esc(h.profiles?.full_name)}${h.notes ? `<div class="muted">${esc(h.notes)}</div>` : ""}</li>`).join("")}</ul>`);
+  // Display report details
+  openModal(`
+    <h2>${esc(r.report_no)} — ${esc(r.title)}</h2>
 
+    <p>
+      ${badge(r.status)} ·
+      ${esc(r.collection_zones?.zone_name)} ·
+      by ${esc(r.profiles?.full_name)}
+      (${esc(r.profiles?.phone_number || "no phone")})
+    </p>
+
+    <p>${esc(r.description)}</p>
+
+    ${
+      r.rejection_reason
+        ? `<p class="flash err">
+             Rejected: ${esc(r.rejection_reason)}
+           </p>`
+        : ""
+    }
+
+    <p class="muted">
+      Submitted ${fmtDateTime(r.created_at)}
+      ${
+        r.verified_at
+          ? ` · Verified ${fmtDateTime(r.verified_at)}`
+          : ""
+      }
+      ${
+        r.resolved_at
+          ? ` · Resolved ${fmtDateTime(r.resolved_at)}
+             (${fmtHours(
+               hoursBetween(
+                 r.verified_at || r.created_at,
+                 r.resolved_at
+               )
+             )} after ${
+               r.verified_at ? "verification" : "submission"
+             })`
+          : ""
+      }
+    </p>
+
+    ${
+      url
+        ? `<img class="evidence" src="${url}" alt="Evidence photo">`
+        : ""
+    }
+
+    ${
+      r.latitude
+        ? `<p>
+            <a
+              target="_blank"
+              rel="noopener"
+              href="https://www.openstreetmap.org/?mlat=${r.latitude}&mlon=${r.longitude}#map=18/${r.latitude}/${r.longitude}"
+            >
+              View location
+            </a>
+          </p>`
+        : '<p class="muted">No map pin provided.</p>'
+    }
+
+    ${
+      can.length
+        ? `
+          <form id="af" class="stack card">
+            <h3>Take action</h3>
+
+            ${
+              can.includes("assigned")
+                ? `
+                  <label>
+                    Collector
+                    <select name="collector">
+                      <option value="">Select collector…</option>
+                      ${collectors
+                        .map(
+                          (c) =>
+                            `<option value="${c.id}">
+                              ${esc(c.full_name)}
+                            </option>`
+                        )
+                        .join("")}
+                    </select>
+                  </label>
+                `
+                : ""
+            }
+
+            <label>
+              Notes / reason (required for rejection)
+              <input name="notes" maxlength="300">
+            </label>
+
+            <div class="actions">
+              ${can
+                .map(
+                  (s) => `
+                    <button
+                      class="btn s ${s === "rejected" ? "danger" : ""}"
+                      data-s="${s}"
+                      type="button"
+                    >
+                      ${act[s]}
+                    </button>
+                  `
+                )
+                .join("")}
+            </div>
+          </form>
+        `
+        : ""
+    }
+
+    <h3>History</h3>
+
+    <ul class="timeline">
+      ${hist
+        .map(
+          (h) => `
+            <li>
+              <b>${esc(STATUS[h.new_status])}</b>
+              · ${fmtDateTime(h.created_at)}
+              · ${esc(h.profiles?.full_name)}
+              ${
+                h.notes
+                  ? `<div class="muted">${esc(h.notes)}</div>`
+                  : ""
+              }
+            </li>
+          `
+        )
+        .join("")}
+    </ul>
+  `);
+
+  // REPORT ACTION BUTTONS
   $$("#af [data-s]").forEach(
     (b) =>
       (b.onclick = async () => {
@@ -582,12 +766,18 @@ async function reportDialog(r) {
         const notes = f.notes.value.trim();
         const collector = f.collector?.value || null;
 
+        // Require rejection reason
         if (status === "rejected" && !notes)
-          return toast("Please enter a reason for rejection.", "err");
+          return toast(
+            "Please enter a reason for rejection.",
+            "err"
+          );
 
+        // Require collector assignment
         if (status === "assigned" && !collector)
           return toast("Select a collector first.", "err");
 
+        // Update report status in Supabase
         const { error } = await sb.rpc("update_report_status", {
           p_report: r.id,
           p_status: status,
@@ -598,8 +788,10 @@ async function reportDialog(r) {
         if (error) return toast(error.message, "err");
 
         toast(`Report ${r.report_no}: ${STATUS[status]}`);
+
         closeModal();
 
+        // Send notifications
         if (status === "verified")
           notify("report_verified", { report_id: r.id });
 
@@ -613,7 +805,6 @@ async function reportDialog(r) {
       }),
   );
 }
-
 // ================= COMPLIANCE REPORTS =================
 let cmp = {
   group: "week",
