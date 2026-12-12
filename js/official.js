@@ -377,6 +377,7 @@ async function loadDashboard() {
 }
 
 // ================= MISSED PICKUP REPORTS =================
+
 const repFilter = { status: "", zone: "", date: "" };
 
 function isValidReportDate(value) {
@@ -407,7 +408,6 @@ async function loadReports() {
       (!repFilter.date || reportDate === repFilter.date)
     );
   });
-
 
   const timeCell = (r) =>
     r.resolved_at
@@ -501,7 +501,8 @@ async function loadReports() {
       loadReports();
       return;
     }
-   if (!isValidReportDate(value)) {
+
+    if (!isValidReportDate(value)) {
       toast("Invalid date. Please enter a valid date in YYYY-MM-DD format.", "err");
       e.target.value = repFilter.date;
       return;
@@ -527,6 +528,92 @@ async function loadReports() {
         reportDialog(reports.find((r) => r.id === b.dataset.r))),
   );
 }
+
+async function reportDialog(r) {
+  const [hist, url, collectors] = await Promise.all([
+    q(
+      sb
+        .from("report_updates")
+        .select("*, profiles(full_name)")
+        .eq("report_id", r.id)
+        .order("created_at"),
+    ),
+    photoUrl(r.photo_path),
+    collectorsList(),
+  ]);
+
+  const can =
+    {
+      pending_verification: ["verified", "rejected"],
+      verified: ["assigned", "rejected"],
+      assigned: ["assigned", "in_progress", "resolved"],
+      in_progress: ["resolved"],
+    }[r.status] || [];
+
+  const act = {
+    verified: "Verify",
+    rejected: "Reject",
+    assigned:
+      r.status === "assigned" ? "Reassign collector" : "Assign collector",
+    in_progress: "Mark in progress",
+    resolved: "Mark resolved",
+  };
+
+  openModal(`<h2>${esc(r.report_no)} — ${esc(r.title)}</h2><p>${badge(r.status)} · ${esc(r.collection_zones?.zone_name)} · by ${esc(r.profiles?.full_name)} (${esc(r.profiles?.phone_number || "no phone")})</p>
+   <p>${esc(r.description)}</p>${r.rejection_reason ? `<p class="flash err">Rejected: ${esc(r.rejection_reason)}</p>` : ""}
+   <p class="muted">Submitted ${fmtDateTime(r.created_at)}${r.verified_at ? ` · Verified ${fmtDateTime(r.verified_at)}` : ""}${r.resolved_at ? ` · Resolved ${fmtDateTime(r.resolved_at)} (${fmtHours(hoursBetween(r.verified_at || r.created_at, r.resolved_at))} after ${r.verified_at ? "verification" : "submission"})` : ""}</p>
+   ${url ? `<img class="evidence" src="${url}" alt="Evidence photo">` : ""}
+   ${r.latitude ? `<p><a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${r.latitude}&mlon=${r.longitude}#map=18/${r.latitude}/${r.longitude}">View location</a></p>` : '<p class="muted">No map pin provided.</p>'}
+   ${
+     can.length
+       ? `<form id="af" class="stack card"><h3>Take action</h3>
+     ${can.includes("assigned") ? `<label>Collector<select name="collector"><option value="">Select collector…</option>${collectors.map((c) => `<option value="${c.id}">${esc(c.full_name)}</option>`).join("")}</select></label>` : ""}
+     <label>Notes / reason (required for rejection)<input name="notes" maxlength="300"></label>
+     <div class="actions">${can.map((s) => `<button class="btn s ${s === "rejected" ? "danger" : ""}" data-s="${s}" type="button">${act[s]}</button>`).join("")}</div></form>`
+       : ""
+   }
+   <h3>History</h3><ul class="timeline">${hist.map((h) => `<li><b>${esc(STATUS[h.new_status])}</b> · ${fmtDateTime(h.created_at)} · ${esc(h.profiles?.full_name)}${h.notes ? `<div class="muted">${esc(h.notes)}</div>` : ""}</li>`).join("")}</ul>`);
+
+  $$("#af [data-s]").forEach(
+    (b) =>
+      (b.onclick = async () => {
+        const f = $("#af");
+        const status = b.dataset.s;
+        const notes = f.notes.value.trim();
+        const collector = f.collector?.value || null;
+
+        if (status === "rejected" && !notes)
+          return toast("Please enter a reason for rejection.", "err");
+
+        if (status === "assigned" && !collector)
+          return toast("Select a collector first.", "err");
+
+        const { error } = await sb.rpc("update_report_status", {
+          p_report: r.id,
+          p_status: status,
+          p_notes: notes || null,
+          p_collector: collector,
+        });
+
+        if (error) return toast(error.message, "err");
+
+        toast(`Report ${r.report_no}: ${STATUS[status]}`);
+        closeModal();
+
+        if (status === "verified")
+          notify("report_verified", { report_id: r.id });
+
+        if (status === "assigned")
+          notify("collector_assigned", { report_id: r.id });
+
+        if (status === "resolved")
+          notify("report_resolved", { report_id: r.id });
+
+        go();
+      }),
+  );
+}
+
 // ================= COMPLIANCE REPORTS =================
 let cmp = {
   group: "week",
