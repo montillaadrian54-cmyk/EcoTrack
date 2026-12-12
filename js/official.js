@@ -401,7 +401,7 @@ function isValidReportDate(value) {
   );
 }
 
-// Validate complete calendar date with a 4-digit year
+// Validate complete calendar date with a reasonable 4-digit year
 function isCompleteReportDate(value) {
   if (!isValidReportDate(value)) {
     return false;
@@ -541,6 +541,8 @@ async function loadReports() {
         <input
           type="date"
           id="reportDate"
+          min="1900-01-01"
+          max="2100-12-31"
           value="${esc(repFilter.date)}"
           style="width:180px"
           title="Select report date"
@@ -630,12 +632,6 @@ async function loadReports() {
       return;
     }
 
-    // Do not interrupt while the user is still typing a 4-digit year
-    const yearPart = rawValue.split("-")[0] || "";
-    if (yearPart.length < 4) {
-      return;
-    }
-
     // Check whether selected date is valid
     if (!isCompleteReportDate(rawValue)) {
       if (showErrorIfInvalid) {
@@ -663,15 +659,24 @@ async function loadReports() {
       return;
     }
 
+    // Only filter once the year is at least 1000 so partial 1-3 digit years don't filter prematurely
+    const year = Number((input.value || "").slice(0, 4));
+    if (year < 1000) {
+      return;
+    }
+
     handleDateValue(input.value, { showErrorIfInvalid: false });
   });
 
-  dateInput.addEventListener("change", (e) => {
+  // Validate and show error toast only when leaving the date input
+  dateInput.addEventListener("blur", (e) => {
     const input = e.target;
-
-    // Do not interrupt the user while editing
-    // the month, day, or year segments.
     if (input.validity.badInput) {
+      toast(
+        "Invalid date! Please select a valid calendar date.",
+        "err"
+      );
+      input.value = repFilter.date;
       return;
     }
 
